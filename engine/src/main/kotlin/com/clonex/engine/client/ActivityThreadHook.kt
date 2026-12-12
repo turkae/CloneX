@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Message
 import android.util.Log
 import com.clonex.engine.VirtualCore
+import com.clonex.engine.diag.CrashReports
 import com.clonex.engine.intent.IntentRewriter
 import com.clonex.engine.reflect.Refl
 
@@ -30,35 +31,94 @@ object ActivityThreadHook {
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "mesaj yamasi", t)
+                CrashReports.record("ActivityThread mesaj yaması", t)
             }
             original?.handleMessage(msg) ?: false
         })
     }
 
+    /** SDK <= 34: getCallbacks(); SDK 35+: getTransactionItems(); olmazsa List tipli alanlar taranir. */
+    private fun transactionItems(tx: Any): List<Any> {
+        val out = ArrayList<Any>()
+        for (m in listOf("getCallbacks", "getTransactionItems")) {
+            try { (Refl.call(tx, m) as? List<*>)?.filterNotNull()?.let(out::addAll) } catch (_: Throwable) {}
+        }
+        if (out.isEmpty()) {
+            var k: Class<*>? = tx.javaClass
+            while (k != null && k != Any::class.java) {
+                for (f in k.declaredFields) {
+                    if (java.lang.reflect.Modifier.isStatic(f.modifiers) || !List::class.java.isAssignableFrom(f.type)) continue
+                    try { f.isAccessible = true; (f.get(tx) as? List<*>)?.filterNotNull()?.let(out::addAll) } catch (_: Throwable) {}
+                }
+                k = k.superclass
+            }
+        }
+        return out
+    }
+
     private fun patchTransaction(msg: Message) {
         val tx = msg.obj ?: return
-        @Suppress("UNCHECKED_CAST")
-        val callbacks = (Refl.call(tx, "getCallbacks") as? List<Any>) ?: return
-        for (item in callbacks) {
-            if (item.javaClass.name.endsWith("LaunchActivityItem")) patchHolder(item)
+        val items = transactionItems(tx)
+        for (item in items) {
+            if (item.javaClass.name.contains("LaunchActivityItem")) {
+                if (!patchHolder(item, 0) && !reportedLayout) {
+                    reportedLayout = true
+                    CrashReports.record("LaunchActivityItem yamalanamadı (SDK ${android.os.Build.VERSION.SDK_INT})", null,
+                        "Sınıf: ${item.javaClass.name}\nAlanlar:\n" + describe(item))
+                }
+            }
         }
     }
 
-    private fun patchRecord(record: Any?) { if (record != null) patchHolder(record) }
+    @Volatile private var reportedLayout = false
 
-    /** `Intent` ve `ActivityInfo` tipli alanlari ada degil tipe gore bulur (surumler arasi alan adi farki). */
-    private fun patchHolder(holder: Any) {
+    private fun describe(o: Any): String {
+        val sb = StringBuilder()
+        var k: Class<*>? = o.javaClass
+        while (k != null && k != Any::class.java) {
+            k.declaredFields.forEach { sb.appendLine("  ${k!!.simpleName}.${it.name}: ${it.type.name}") }
+            k = k.superclass
+        }
+        return sb.toString()
+    }
+
+    private fun patchRecord(record: Any?) { if (record != null) patchHolder(record, 0) }
+
+    /**
+     * `Intent` ve `ActivityInfo` tipli alanlari ada degil TIPE gore bulur; SDK 36-37'de bu alanlar ic ice bir
+     * nesneye tasinmissa bir seviye icerideki nesnelerde de arar. Yamalandiysa true.
+     */
+    private fun patchHolder(holder: Any, depth: Int): Boolean {
         val cls = holder.javaClass
-        val intentField = Refl.fieldByType(cls, Intent::class.java) ?: return
-        val infoField = Refl.fieldByType(cls, ActivityInfo::class.java) ?: return
-        val stub = intentField.get(holder) as? Intent ?: return
-        val shadow = IntentRewriter.unwrap(stub) ?: return
-        if (!VClient.ensureBound(shadow.pkg, shadow.slot)) return  // baglanamadi: stub acilir ve kendini kapatir
+        val intentField = Refl.fieldByType(cls, Intent::class.java)
+        val infoField = Refl.fieldByType(cls, ActivityInfo::class.java)
+        if (intentField == null || infoField == null) {
+            if (depth >= 2) return false
+            var k: Class<*>? = cls
+            while (k != null && k != Any::class.java) {
+                for (f in k.declaredFields) {
+                    if (java.lang.reflect.Modifier.isStatic(f.modifiers) || f.type.isPrimitive) continue
+                    if (!f.type.name.startsWith("android.") && !f.type.name.startsWith("com.android.")) continue
+                    val inner = try { f.isAccessible = true; f.get(holder) } catch (_: Throwable) { null } ?: continue
+                    if (patchHolder(inner, depth + 1)) return true
+                }
+                k = k.superclass
+            }
+            return false
+        }
+        val stub = intentField.get(holder) as? Intent ?: return true
+        val shadow = IntentRewriter.unwrap(stub) ?: return true      // stub degil: dokunma
+        if (!VClient.ensureBound(shadow.pkg, shadow.slot)) return true  // hata VClient tarafindan raporlandi
         val real = shadow.target
-        val comp = real.component ?: return
-        val info = VirtualCore.vpm.activityInfo(comp, shadow.slot) ?: return
+        val comp = real.component ?: return true
+        val info = VirtualCore.vpm.activityInfo(comp, shadow.slot)
+        if (info == null) {
+            CrashReports.record("Klon etkinliği bulunamadı", null, "Bileşen: ${comp.flattenToShortString()} (slot ${shadow.slot})")
+            return true
+        }
         real.setExtrasClassLoader(VClient.classLoader)
         intentField.set(holder, real)
         infoField.set(holder, info)
+        return true
     }
 }

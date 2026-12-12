@@ -21,6 +21,8 @@ class VPackage(
     val baseAppInfo: ApplicationInfo,
     val components: Map<ComponentKind, List<ParsedComponent>>,
     val launcherActivity: String?,
+    /** split_1.apk, split_2.apk ... dosyalarinin manifest `split` adlari (ayni sira). */
+    val splitNames: List<String?> = emptyList(),
 ) {
     fun component(kind: ComponentKind, name: String): ParsedComponent? = components[kind]?.firstOrNull { it.name == name }
 }

@@ -58,7 +58,14 @@ class VPackageManager(
         ai.publicSourceDir = apk.path
         val splits = (1..(meta?.splitCount ?: 0)).map { java.io.File(paths.appDir(pkg), "split_$it.apk") }.filter { it.exists() }
         if (splits.isNotEmpty()) {
-            ai.splitSourceDirs = splits.map { it.path }.toTypedArray()
+            // Cluster ayristirmasi bunlari zaten doldurmus olabilir; eksik/yanlis ise dosyalardan yeniden kur.
+            val cur = ai.splitSourceDirs
+            val valid = cur != null && cur.size == splits.size && cur.all { java.io.File(it).exists() && it.startsWith(paths.appDir(pkg).path) }
+            if (!valid) {
+                ai.splitSourceDirs = splits.map { it.path }.toTypedArray()
+                if (vp.splitNames.size == splits.size && vp.splitNames.none { it == null })
+                    Refl.set(ai, ApplicationInfo::class.java, "splitNames", vp.splitNames.map { it!! }.toTypedArray())
+            }
             ai.splitPublicSourceDirs = ai.splitSourceDirs
         }
         val abi = meta?.abi.orEmpty()

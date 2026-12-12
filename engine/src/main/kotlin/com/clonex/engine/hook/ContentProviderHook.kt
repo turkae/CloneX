@@ -14,6 +14,23 @@ object ContentProviderHook {
         Refl.set(holder, holder.javaClass, "provider", ProxyFactory.create(iface, Handler(provider)))
     }
 
+    /**
+     * Klon baglandiktan sonra: onceden (sarmalanmadan) onbellege alinmis "settings" saglayicisini at,
+     * boylece Settings.Secure ANDROID_ID sorgulari proxy'den gecer.
+     */
+    fun flushSettingsProvider() {
+        resetSettingsCache()
+        try {
+            val at = com.clonex.engine.client.ActivityThreadRef.current()
+            val map = Refl.get(at, com.clonex.engine.client.ActivityThreadRef.clazz, "mProviderMap") as? MutableMap<*, *> ?: return
+            val it = map.entries.iterator()
+            while (it.hasNext()) {
+                val key = it.next().key ?: continue
+                if (Refl.get(key, "authority") == "settings") it.remove()
+            }
+        } catch (_: Throwable) {}
+    }
+
     /** Process basinda onbelleklenmis Settings saglayicisini sifirla ki proxy'den gecsin. */
     fun resetSettingsCache() {
         for (n in listOf("android.provider.Settings\$Secure")) {

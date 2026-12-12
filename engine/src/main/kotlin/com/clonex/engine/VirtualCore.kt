@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Process
 import com.clonex.engine.client.HookInstaller
 import com.clonex.engine.compat.DexGuard
+import com.clonex.engine.compat.ModernAndroid
+import com.clonex.engine.diag.CrashReports
 import com.clonex.engine.compat.HiddenApi
 import com.clonex.engine.core.CloneInstance
 import com.clonex.engine.core.CloneSettings
@@ -67,7 +69,15 @@ object VirtualCore {
             else -> ProcessKind.OTHER
         }
         initialized = true
-        if (kind == ProcessKind.STUB) HookInstaller.installAll()
+        if (kind == ProcessKind.STUB) {
+            CrashReports.installUncaughtHandler()
+            HookInstaller.installAll()
+            CrashReports.writeStatus(listOf(
+                "SDK=${android.os.Build.VERSION.SDK_INT}",
+                "HiddenApi=${HiddenApi.isReady} ${HiddenApi.error ?: ""}",
+                "Kanca hataları=${HookInstaller.failures}",
+            ))
+        }
     }
 
     private fun readProcessName(): String = try {
@@ -178,7 +188,29 @@ object VirtualCore {
         val idx = ensureProcess(pkg, slot)
         val stub = IntentRewriter.toStubActivity(hostPackage, launch, info, slot, idx, ThemeProbe.isTranslucent(context, info))
         stub.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return try { from.startActivity(stub); null } catch (t: Throwable) { t.message ?: t.javaClass.simpleName }
+        watchLaunch(pkg, slot, idx)
+        return try {
+            val opts = ModernAndroid.balOptions()
+            if (opts != null) from.startActivity(stub, opts) else from.startActivity(stub)
+            null
+        } catch (t: Throwable) {
+            CrashReports.record("Stub etkinliği başlatılamadı (startActivity)", t, "Klon: $pkg #$slot, süreç :v$idx")
+            t.message ?: t.javaClass.simpleName
+        }
+    }
+
+    /** Surec belirli sure icinde kayit olmazsa "acilmadi" raporu uretir (sessiz 0/8 durumunu bitirir). */
+    private fun watchLaunch(pkg: String, slot: Int, idx: Int) {
+        val t0 = System.currentTimeMillis()
+        Thread({
+            try {
+                Thread.sleep(25_000)
+                val e = processes.lookup(pkg, slot)
+                val alive = e != null && e.pid > 0 && try { android.os.Process.getThreadPriority(0); File("/proc/${e.pid}").exists() } catch (_: Throwable) { false }
+                val lt = CrashReports.latestTime()
+                if (!alive && lt < t0) CrashReports.recordTimeout(pkg, slot, idx)
+            } catch (_: Throwable) {}
+        }, "clonex-launch-watch").apply { isDaemon = true }.start()
     }
 
     /** Oturumu kapatmadan onbellegi temizler (cache, code_cache, harici cache). */

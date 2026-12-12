@@ -47,7 +47,11 @@ object ActivityManagerHook {
             val name = method.name
             if (VClient.isBound) {
                 when {
-                    name in ACTIVITY_METHODS -> rewriteFirstIntent(args) { Rewrites.activity(it) }
+                    name in ACTIVITY_METHODS -> {
+                        rewriteFirstIntent(args) { Rewrites.activity(it) }
+                        val bi = method.parameterTypes.indexOfLast { it == android.os.Bundle::class.java }
+                        if (bi >= 0 && args[bi] == null) args[bi] = ModernAndroid.balOptions()
+                    }
                     name == "startActivities" -> rewriteIntentArray(args) { Rewrites.activity(it) }
                     name == "startService" -> rewriteFirstIntent(args) { Rewrites.service(it, IntentRewriter.CMD_START) }
                     name == "stopService" -> {

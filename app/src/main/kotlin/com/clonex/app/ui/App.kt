@@ -23,6 +23,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +47,15 @@ fun CloneXApp(vm: MainViewModel) {
     var tab by remember { mutableIntStateOf(0) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
+    // Sanal süreçlerden gelen çökme/başlatma raporları (engine/diag): ~2 sn'de bir kontrol edilir.
+    var report by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (report == null) report = withContext(Dispatchers.IO) { com.clonex.engine.diag.CrashReports.latest()?.text }
+            delay(2000)
+        }
+    }
+    report?.let { r -> StartReportDialog(r) { report = null; com.clonex.engine.diag.CrashReports.dismissAll() } }
 
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {

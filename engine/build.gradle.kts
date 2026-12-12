@@ -24,7 +24,7 @@ android {
 
 dependencies {
     api(project(":native-hook"))
-    api("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
+    api("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -38,4 +38,21 @@ object ModernAndroid {
         if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(intent)
         else ctx.startService(intent)
     }
+
+    /**
+     * Android 14+ arka plan etkinlik baslatma (BAL) kisitini asmak icin ActivityOptions paketi.
+     * SDK < 34 icin bos secenek; hata olursa null (cagiran seceneksiz devam eder).
+     */
+    fun balOptions(): android.os.Bundle? = try {
+        val o = android.app.ActivityOptions.makeBasic()
+        if (Build.VERSION.SDK_INT >= 34) {
+            for (m in listOf("setPendingIntentBackgroundActivityStartMode", "setPendingIntentCreatorBackgroundActivityStartMode")) {
+                try {
+                    val mode = android.app.ActivityOptions::class.java.getField("MODE_BACKGROUND_ACTIVITY_START_ALLOWED").getInt(null)
+                    android.app.ActivityOptions::class.java.getMethod(m, Int::class.javaPrimitiveType).invoke(o, mode)
+                } catch (_: Throwable) {}
+            }
+        }
+        o.toBundle()
+    } catch (_: Throwable) { null }
 }

@@ -18,6 +18,8 @@ import com.clonex.engine.VirtualCore
 import com.clonex.engine.compat.DexGuard
 import com.clonex.engine.compat.ModernAndroid
 import com.clonex.engine.core.CloneSettings
+import com.clonex.engine.diag.CrashReports
+import com.clonex.engine.hook.ContentProviderHook
 import com.clonex.engine.intent.IntentRewriter
 import com.clonex.engine.nativeio.NativeEngine
 import com.clonex.engine.nativeio.RuleBuilder
@@ -40,6 +42,7 @@ object VClient {
     @Volatile var loadedApk: Any? = null; private set
     @Volatile var application: Application? = null; private set
     @Volatile var settings: CloneSettings = CloneSettings(); private set
+    @Volatile var spoofReport: String = ""; private set
 
     val isBound: Boolean get() = application != null
     val classLoader: ClassLoader? get() = (loadedApk?.let { Refl.call(it, "getClassLoader") }) as? ClassLoader
@@ -47,8 +50,13 @@ object VClient {
     /** Bu surec verilen klona bagli mi (ya da bagli degilse baglanir)? Baska bir klona bagliysa false. */
     fun ensureBound(pkg: String, slot: Int): Boolean {
         if (this.pkg == pkg && this.slot == slot && application != null) return true
-        if (this.pkg != null) return false
-        return onMain { bindOnMain(pkg, slot) } ?: false
+        if (this.pkg != null) {
+            CrashReports.record("Sanal süreç başka bir klona ayrılmış", null, "İstenen: $pkg #$slot, süreçte bağlı: ${this.pkg} #${this.slot}")
+            return false
+        }
+        return onMain { bindOnMain(pkg, slot) } ?: run {
+            CrashReports.record("Bağlama zaman aşımı (ana iş parçacığı yanıt vermedi)", null, "Klon: $pkg #$slot"); false
+        }
     }
 
     /** ProcessTable'da bu surece ayrilmis klona bagla (StubProvider / StubJobService gibi giris noktalari icin). */
@@ -70,9 +78,11 @@ object VClient {
     private fun bindOnMain(pkg: String, slot: Int): Boolean {
         if (application != null) return this.pkg == pkg && this.slot == slot
         val vpm = VirtualCore.vpm
-        if (!vpm.isInstalled(pkg, slot)) return false
-        val ai = vpm.applicationInfo(pkg, slot) ?: return false
-        val vp = vpm.getPackage(pkg) ?: return false
+        if (!vpm.isInstalled(pkg, slot)) { CrashReports.record("Klon kurulu değil", null, "$pkg #$slot"); return false }
+        val vp = vpm.getPackage(pkg)
+        if (vp == null) { CrashReports.record("APK ayrıştırılamadı (getPackageArchiveInfo null)", null, "Dosya: ${VirtualCore.paths.baseApk(pkg)}"); return false }
+        val ai = vpm.applicationInfo(pkg, slot)
+        if (ai == null) { CrashReports.record("ApplicationInfo üretilemedi", null, "$pkg #$slot"); return false }
         // Erken ata: bind sirasindaki sistem cagrilari (hostify) bu degerleri kullanir.
         this.pkg = pkg; this.slot = slot; this.appInfo = ai
         try {
@@ -90,7 +100,8 @@ object VClient {
                     s.copy(androidId = CloneSettings.randomAndroidId()).also { VirtualCore.updateSettings(pkg, slot, it) }
                 } else s
             }
-            Spoofer.applyBuild(settings)
+            spoofReport = Spoofer.applyBuild(settings)
+            ContentProviderHook.flushSettingsProvider()
 
             val at = ActivityThreadRef.current()
             val atc = ActivityThreadRef.clazz
@@ -101,6 +112,8 @@ object VClient {
                 Refl.set(bound, bound.javaClass, "appInfo", ai)
                 Refl.set(bound, bound.javaClass, "info", info)
             }
+            // Bu surec artik bu klona ait: hata olsa bile ana uygulama sureci "bagli" gorur (zaman asimi raporu yanlis tetiklenmesin).
+            VirtualCore.processes.registerPid(VirtualCore.stubIndex, pkg, slot, Process.myPid())
             val app = Refl.call(info, info.javaClass, "makeApplication", false, null) as Application
             application = app
             Refl.set(at, atc, "mInitialApplication", app)
@@ -110,11 +123,13 @@ object VClient {
 
             val instr = Refl.get(at, atc, "mInstrumentation") as android.app.Instrumentation
             instr.callApplicationOnCreate(app)
-            VirtualCore.processes.registerPid(VirtualCore.stubIndex, pkg, slot, Process.myPid())
             Log.i(TAG, "bagli: $pkg slot=$slot surec=${VirtualCore.processName}")
             return true
         } catch (t: Throwable) {
             Log.e(TAG, "bind basarisiz: $pkg", t)
+            CrashReports.record("Klon bağlama (bindApplication) başarısız", t,
+                "Klon: $pkg #$slot\nAPK: ${ai.sourceDir}\nBölünmüş APK: ${ai.splitSourceDirs?.joinToString { File(it).name } ?: "yok"}\nnativeLibraryDir: ${ai.nativeLibraryDir}")
+            VirtualCore.processes.release(VirtualCore.stubIndex)
             application = null; loadedApk = null
             this.pkg = null; this.appInfo = null
             return false

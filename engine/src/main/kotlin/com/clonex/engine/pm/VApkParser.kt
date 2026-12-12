@@ -29,14 +29,24 @@ object VApkParser {
 
     @Suppress("DEPRECATION")
     fun parse(ctx: Context, apk: File): VPackage? {
-        val info = ctx.packageManager.getPackageArchiveInfo(apk.path, archiveFlags()) ?: return null
+        val dir = apk.parentFile
+        val splits = dir?.listFiles { f -> f.name.startsWith("split_") && f.name.endsWith(".apk") }
+            ?.sortedBy { it.name.removePrefix("split_").removeSuffix(".apk").toIntOrNull() ?: 0 }.orEmpty()
+        // Split'li uygulamada once dizini (cluster) ayristir: splitNames/splitSourceDirs/splitFlags dogru dolar.
+        var info = if (splits.isNotEmpty() && dir != null) try { ctx.packageManager.getPackageArchiveInfo(dir.path, archiveFlags()) } catch (_: Throwable) { null } else null
+        if (info == null) info = ctx.packageManager.getPackageArchiveInfo(apk.path, archiveFlags()) ?: return null
         val ai = info.applicationInfo ?: return null
         ai.sourceDir = apk.path
         ai.publicSourceDir = apk.path
         val pkg = info.packageName
-        val comps = parseManifest(apk, pkg)
-        val launcher = findLauncher(comps)
-        return VPackage(pkg, info, ai, comps, launcher)
+        val comps = LinkedHashMap<ComponentKind, ArrayList<ParsedComponent>>().also { m -> ComponentKind.values().forEach { m[it] = ArrayList() } }
+        val names = ArrayList<String?>()
+        for ((i, f) in (listOf(apk) + splits).withIndex()) {
+            val (splitName, c) = parseManifest(f, pkg)
+            if (i > 0) names.add(splitName)
+            c.forEach { (k, v) -> comps.getValue(k).addAll(v) }
+        }
+        return VPackage(pkg, info, ai, comps, findLauncher(comps), names)
     }
 
     private fun findLauncher(c: Map<ComponentKind, List<ParsedComponent>>): String? {
@@ -55,13 +65,14 @@ object VApkParser {
     }
 
     /** AndroidManifest.xml'i AssetManager uzerinden okuyup bilesen + intent-filter listesi cikarir. */
-    private fun parseManifest(apk: File, pkg: String): Map<ComponentKind, List<ParsedComponent>> {
+    private fun parseManifest(apk: File, pkg: String): Pair<String?, Map<ComponentKind, List<ParsedComponent>>> {
         val out = ComponentKind.values().associateWith { ArrayList<ParsedComponent>() }
+        var splitName: String? = null
         var am: AssetManager? = null
         try {
             am = Refl.newInstance(AssetManager::class.java) as AssetManager
             val cookie = Refl.call(am, AssetManager::class.java, "addAssetPath", apk.path) as Int
-            if (cookie == 0) return out
+            if (cookie == 0) return splitName to out
             am.openXmlResourceParser(cookie, "AndroidManifest.xml").use { p ->
                 var kind: ComponentKind? = null
                 var name: String? = null
@@ -72,6 +83,7 @@ object VApkParser {
                 while (ev != XmlPullParser.END_DOCUMENT) {
                     if (ev == XmlPullParser.START_TAG) {
                         when (p.name) {
+                            "manifest" -> splitName = p.getAttributeValue(null, "split")
                             "activity", "activity-alias", "service", "receiver", "provider" -> {
                                 kind = when (p.name) {
                                     "service" -> ComponentKind.SERVICE
@@ -110,7 +122,7 @@ object VApkParser {
         } finally {
             try { am?.close() } catch (_: Throwable) {}
         }
-        return out
+        return splitName to out
     }
 
     private fun addData(f: IntentFilter, p: android.content.res.XmlResourceParser) {
