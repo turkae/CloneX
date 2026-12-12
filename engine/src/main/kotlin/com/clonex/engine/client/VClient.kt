@@ -128,6 +128,7 @@ object VClient {
             installProviders(at, app, vp.archiveInfo.providers, ai)
             registerReceivers(app, pkg, slot)
 
+            verifyContextDirs(app, paths.guestData(slot, pkg))
             val instr = Refl.get(at, atc, "mInstrumentation") as android.app.Instrumentation
             instr.callApplicationOnCreate(app)
             Log.i(TAG, "bagli: $pkg slot=$slot surec=${VirtualCore.processName}")
@@ -141,6 +142,34 @@ object VClient {
             this.pkg = null; this.appInfo = null
             return false
         }
+    }
+
+    /**
+     * Application.onCreate'den once: filesDir/cacheDir/codeCacheDir sanal konteyner icinde ve yazilabilir olmali
+     * (GPU shader onbellegi, WebView vb. buraya yazar). Disariya isaret ediyorsa ContextImpl alanlari duzeltilir.
+     */
+    private fun verifyContextDirs(app: Application, data: File) {
+        val notes = ArrayList<String>()
+        val base = app.baseContext
+        val targets = listOf(
+            Triple("getFilesDir", "mFilesDir", File(data, "files")),
+            Triple("getCacheDir", "mCacheDir", File(data, "cache")),
+            Triple("getCodeCacheDir", "mCodeCacheDir", File(data, "code_cache")),
+        )
+        for ((method, field, want) in targets) {
+            want.mkdirs()
+            var got = try { Refl.call(app, android.content.Context::class.java, method) as? File } catch (_: Throwable) { null }
+            if (got == null || got.canonicalPath != want.canonicalPath) {
+                if (Refl.set(base, base.javaClass, field, want)) {
+                    notes.add("$method ${got?.path} → ${want.path} olarak düzeltildi")
+                    got = try { Refl.call(app, android.content.Context::class.java, method) as? File } catch (_: Throwable) { null }
+                } else notes.add("$method sanal konteyner dışında (${got?.path}) ve düzeltilemedi")
+            }
+            val ok = got != null && got.isDirectory && got.canWrite()
+            if (!ok) { notes.add("$method yazılamıyor: ${got?.path}"); try { got?.mkdirs() } catch (_: Throwable) {} }
+        }
+        if (notes.isNotEmpty()) compatNotes = (compatNotes + "\n" + notes.joinToString("\n")).trim()
+        CrashReports.appendStatus(listOf("Dizin doğrulama: ${notes.ifEmpty { listOf("tamam (files/cache/code_cache sanal konteynerde, yazılabilir)") }.joinToString("; ")}"))
     }
 
     private fun installProviders(at: Any, app: Application, raw: Array<ProviderInfo>?, ai: ApplicationInfo) {

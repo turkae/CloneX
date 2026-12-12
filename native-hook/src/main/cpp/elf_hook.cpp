@@ -241,6 +241,22 @@ bool SkipModule(const char* name) {
     static const char* kSkip[] = {"/libc.so", "/libdl.so", "/linker", "/ld-linux", "/ld-android", "/libvspace.so", "[vdso]"};
     for (const char* s : kSkip)
         if (strstr(name, s)) return true;
+    // GPU/satici suruculeri (Adreno libGLESv2_adreno / libllvm-glnext, vulkan.*, egl/*) ASLA yamalanmaz: kendi
+    // dosya/errno beklentileri vardir ve yonlendirme onlarda abort() tetikleyebilir.
+    static const char* kVendorPrefix[] = {"/vendor/", "/odm/", "/vendor_dlkm/", "/odm_dlkm/", "/product/", "/system_ext/",
+                                          "/apex/com.android.vndk", "/system/vendor/"};
+    for (const char* s : kVendorPrefix)
+        if (strncmp(name, s, strlen(s)) == 0) return true;
+    static const char* kGpu[] = {"/egl/", "libGLES", "libEGL", "libvulkan", "/vulkan.", "libllvm", "libadreno", "libgsl", "libOpenCL", "libRSDriver"};
+    for (const char* s : kGpu)
+        if (strstr(name, s)) return true;
+    // /system ve /apex: yalnizca Java dosya IO'sunu tasiyan kutuphaneler (yonlendirme icin gerekli).
+    if (strncmp(name, "/system/", 8) == 0 || strncmp(name, "/apex/", 6) == 0) {
+        static const char* kJavaIo[] = {"/libjavacore.so", "/libopenjdk.so", "/libandroid_runtime.so", "/libnativeloader.so", "/libart.so"};
+        for (const char* s : kJavaIo)
+            if (strstr(name, s)) return false;
+        return true;
+    }
     return false;
 }
 

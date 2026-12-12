@@ -65,9 +65,11 @@ object RuleBuilder {
         val base = paths.guestBase(slot, pkg).path
         val rules = ArrayList<RedirectRule>()
         val internal = listOf(
-            "/data/data/$pkg", "/data/user/0/$pkg", "/data/user_de/0/$pkg", "/data/user/10/$pkg"
+            "/data/data/$pkg", "/data/user/0/$pkg", "/data/user_de/0/$pkg", "/data/user/10/$pkg", "/data/user_de/10/$pkg"
         )
         internal.forEach { rules.add(RedirectRule(it, data)) }
+        // Acik kural: OpenGL/HWUI shader disk onbellegi (/data/user_de/0/<pkg>/code_cache) sanal code_cache'e gider.
+        rules.add(RedirectRule("/data/user_de/0/$pkg/code_cache", "$data/code_cache"))
         val externalRoots = listOf("/sdcard", "/storage/emulated/0", "/storage/self/primary", "/mnt/sdcard", "/mnt/user/0/primary")
         for (root in externalRoots) {
             rules.add(RedirectRule("$root/Android/data/$pkg", "$ext/data"))

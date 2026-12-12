@@ -32,7 +32,10 @@ class VirtualPaths(val hostDataDir: File) {
     /** Bir klonun tum standart alt dizinlerini olusturur (sistemin normalde yaptigi isi yapar). */
     fun prepareGuestDirs(slot: Int, pkg: String) {
         val d = guestData(slot, pkg)
-        listOf("files", "cache", "code_cache", "databases", "shared_prefs", "no_backup").forEach { File(d, it).mkdirs() }
+        listOf("files", "cache", "code_cache", "databases", "shared_prefs", "no_backup", "app_webview", "app_textures")
+            .forEach { File(d, it).mkdirs() }
+        // GPU surucusu / HWUI sader shader onbellegini code_cache altinda acar: alt dizinleri onceden olustur.
+        listOf("code_cache/com.android.skia", "code_cache/com.android.opengl_shader_cache").forEach { File(d, it).mkdirs() }
         val e = guestExternal(slot, pkg)
         listOf("data/files", "data/cache", "obb", "media").forEach { File(e, it).mkdirs() }
     }

@@ -37,13 +37,17 @@ std::atomic<bool> g_rehook_pending{false};
 
 struct Redirected {
     char buf[PATH_MAX];
+    // errno, yonlendirme mantigi tarafindan degistirilmez: cagri oncesi deger korunur (surucu/runtime errno'ya bakar).
     const char* Get(const char* in) {
+        const int saved = errno;
+        const char* out = in;
         if (g_enabled.load(std::memory_order_relaxed) && in && in[0] == '/' &&
             g_rules.Redirect(in, buf, sizeof buf)) {
             g_redirects.fetch_add(1, std::memory_order_relaxed);
-            return buf;
+            out = buf;
         }
-        return in;
+        errno = saved;
+        return out;
     }
 };
 

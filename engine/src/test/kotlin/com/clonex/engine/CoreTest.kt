@@ -92,7 +92,10 @@ class CoreTest {
         val internal = rules.filter { it.from.startsWith("/data/") }
         assertTrue(internal.any { it.from == "/data/data/com.whatsapp" })
         assertTrue(internal.any { it.from == "/data/user/0/com.whatsapp" })
-        assertTrue(internal.all { it.to == "/data/user/0/com.clonex.app/virtual/space_2/com.whatsapp/data" })
+        val root = "/data/user/0/com.clonex.app/virtual/space_2/com.whatsapp/data"
+        assertTrue(internal.all { it.to == root || it.to == "$root/code_cache" })
+        assertTrue(internal.any { it.from == "/data/user_de/0/com.whatsapp" && it.to == root })
+        assertTrue(internal.any { it.from == "/data/user_de/0/com.whatsapp/code_cache" && it.to == "$root/code_cache" })
         val ext = rules.filter { it.from.endsWith("/Android/data/com.whatsapp") }
         assertTrue(ext.any { it.from == "/sdcard/Android/data/com.whatsapp" })
         assertTrue(ext.all { it.to == "/data/user/0/com.clonex.app/virtual/space_2/com.whatsapp/sdcard/data" })
