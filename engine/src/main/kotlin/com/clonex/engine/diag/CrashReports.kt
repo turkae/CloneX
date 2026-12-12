@@ -143,6 +143,7 @@ object CrashReports {
     private fun build(stage: String, t: Throwable?, extra: String, mainProcess: Boolean = false, title: String = TITLE_START): String {
         val sb = StringBuilder()
         sb.appendLine(title)
+        if (t != null) sb.append(rootCauseSummary(t))
         sb.appendLine("Aşama: $stage")
         sb.appendLine("Zaman: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
         sb.appendLine("Cihaz: ${Build.MANUFACTURER} ${Build.MODEL} · SDK ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.SUPPORTED_ABIS.firstOrNull()}")
@@ -157,10 +158,27 @@ object CrashReports {
         if (t != null) {
             sb.appendLine(); sb.appendLine("Hata: ${t.javaClass.name}: ${t.message}")
             val sw = StringWriter(); t.printStackTrace(PrintWriter(sw))
-            sb.appendLine(sw.toString().lines().take(40).joinToString("\n"))
+            sb.appendLine(sw.toString().lines().take(120).joinToString("\n"))
         }
         val log = logcatTail()
         if (log.isNotBlank()) { sb.appendLine(); sb.appendLine("Son günlük satırları:"); sb.appendLine(log) }
+        return sb.toString()
+    }
+
+    /** Nedenler zincirini (en dıştan en içe) ve en içteki istisnanın ilk kareleri: raporun en üstünde görünür. */
+    fun rootCauseSummary(t: Throwable): String {
+        val chain = ArrayList<Throwable>()
+        var c: Throwable? = t
+        while (c != null && chain.size < 10 && chain.none { it === c }) { chain.add(c); c = c.cause }
+        val root = chain.last()
+        val sb = StringBuilder()
+        sb.appendLine("KÖK NEDEN: ${root.javaClass.name}: ${root.message?.take(300)}")
+        root.stackTrace.take(10).forEach { sb.appendLine("   at $it") }
+        if (chain.size > 1) {
+            sb.appendLine("Neden zinciri:")
+            chain.forEachIndexed { i, e -> sb.appendLine("  ${"→ ".repeat(i)}${e.javaClass.simpleName}: ${e.message?.take(160)}") }
+        }
+        sb.appendLine()
         return sb.toString()
     }
 

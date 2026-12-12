@@ -109,6 +109,7 @@ object VClient {
             val info = Refl.call(at, atc, "getPackageInfoNoCheck", ai, ActivityThreadRef.compatDefault)
                 ?: throw IllegalStateException("LoadedApk olusturulamadi")
             loadedApk = info
+            registerLoadedApk(at, atc, pkg, info)
             val notes = ArrayList(LoadedApkCompat.align(info, ai))
             LoadedApkCompat.warmResources(info)?.let { notes.add(it) }
             compatNotes = notes.joinToString("\n")
@@ -142,6 +143,21 @@ object VClient {
             this.pkg = null; this.appInfo = null
             return false
         }
+    }
+
+    /**
+     * getPackageInfoNoCheck LoadedApk'yi ActivityThread.mPackages'e KAYDETMEZ. Kaydedilmezse sistem etkinlik
+     * baslatirken (performLaunchActivity -> getPackageInfo) ayni klon icin ikinci bir LoadedApk (ve ikinci
+     * Application nesnesi) olusturur. Bind'daki ornegi kaydederek tek LoadedApk / tek Application saglanir.
+     */
+    private fun registerLoadedApk(at: Any, atc: Class<*>, pkg: String, info: Any) {
+        try {
+            @Suppress("UNCHECKED_CAST")
+            val map = Refl.get(at, atc, "mPackages") as? MutableMap<String, Any?>
+            if (map == null) { compatNotes += "\nActivityThread.mPackages bulunamadı (LoadedApk kaydedilemedi)"; return }
+            val lock = Refl.get(at, atc, "mResourcesManager") ?: map
+            synchronized(lock) { map[pkg] = java.lang.ref.WeakReference(info) }
+        } catch (t: Throwable) { compatNotes += "\nLoadedApk kaydı başarısız: ${t.javaClass.simpleName}" }
     }
 
     /**

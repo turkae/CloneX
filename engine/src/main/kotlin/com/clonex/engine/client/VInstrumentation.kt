@@ -41,6 +41,31 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
         base.callActivityOnCreate(activity, icicle, persistentState)
     }
 
+    /**
+     * Etkinlik oluşturma/yaşam döngüsü hatası: süreci çökertmek (sistem "CloneX sürekli duruyor" diyaloğu) yerine
+     * tam neden zinciriyle raporla ve etkinliği sessizce sonlandır. true = hata ele alındı.
+     */
+    override fun onException(obj: Any?, e: Throwable?): Boolean {
+        if (e == null) return base.onException(obj, e)
+        try {
+            val cl = VClient.classLoader
+            val act = obj as? Activity
+            val info = StringBuilder()
+            info.appendLine("Klon: ${VClient.pkg} #${VClient.slot}")
+            info.appendLine("Etkinlik: ${obj?.javaClass?.name ?: "(oluşturulamadı)"}")
+            if (act != null) {
+                info.appendLine("Etkinlik sınıf yükleyicisi klonunki mi: ${act.javaClass.classLoader === cl}")
+                val pi = Refl.get(act.baseContext, "mPackageInfo")
+                info.appendLine("Etkinliğin LoadedApk'si bind'dakiyle aynı mı: ${pi === VClient.loadedApk}")
+                info.appendLine("Tema kaynağı: 0x${Integer.toHexString(act.applicationInfo?.theme ?: 0)} · intent: ${act.intent}")
+            }
+            info.appendLine("Klon sınıf yükleyicisi: ${cl.toString().take(500)}")
+            info.appendLine("Ek bilgi: ${VClient.compatNotes.ifEmpty { "yok" }}")
+            com.clonex.engine.diag.CrashReports.recordCrashReport("Etkinlik başlatılamadı / yaşam döngüsü hatası", e, info.toString())
+        } catch (_: Throwable) {}
+        return true
+    }
+
     override fun callActivityOnNewIntent(activity: Activity, intent: Intent?) {
         val real = IntentRewriter.unwrap(intent, VClient.classLoader)?.target?.also { it.setExtrasClassLoader(VClient.classLoader) }
         base.callActivityOnNewIntent(activity, real ?: intent)
