@@ -29,8 +29,101 @@ object CrashReports {
         try { statusFile(VirtualCore.stubIndex).writeText(lines.joinToString("\n")) } catch (_: Throwable) {}
     }
 
+    fun appendStatus(lines: List<String>) {
+        if (VirtualCore.stubIndex < 0) return
+        try { statusFile(VirtualCore.stubIndex).appendText("\n" + lines.joinToString("\n")) } catch (_: Throwable) {}
+    }
+
+    const val TITLE_START = "Klon Başlatma Tanılama Raporu"
+    const val TITLE_CRASH = "Klon Çökme Tanılama Raporu"
+
+    /** Java ve native çökmelerin ortak yazıldığı dosya (filesDir/last_clone_crash.log). */
+    fun crashLogFile(): File = File(VirtualCore.context.filesDir, "last_clone_crash.log")
+
     fun record(stage: String, t: Throwable?, extra: String = "") {
         try { store.write(build(stage, t, extra)) } catch (_: Throwable) {}
+    }
+
+    /** Çökme niteliğinde (süreç ölümü) rapor: başlık "Klon Çökme Tanılama Raporu". */
+    fun recordCrashReport(stage: String, t: Throwable?, extra: String) {
+        try { store.write(build(stage, t, extra, title = TITLE_CRASH)) } catch (_: Throwable) {}
+    }
+
+    /**
+     * Ana süreç: başlatılan :vN süreci [windowMs] dolmadan öldüyse çağrılır. Ortak çökme dosyasındaki ilgili
+     * blokları, ApplicationExitInfo (sistemin ölüm nedeni) ve durum dosyasını rapora ekler.
+     */
+    fun recordEarlyDeath(pkg: String, slot: Int, index: Int, pid: Int, launchedAt: Long, aliveMs: Long) {
+        val proc = "${VirtualCore.hostPackage}:v$index"
+        val sb = StringBuilder()
+        sb.appendLine("Klon: $pkg #$slot (sanal süreç :v$index, pid $pid)")
+        sb.appendLine("Süreç başladıktan yaklaşık ${aliveMs} ms sonra kapandı.")
+        val blocks = readCrashBlocks(launchedAt, proc)
+        if (blocks.isEmpty()) sb.appendLine("\nÇökme dosyasında (last_clone_crash.log) bu süreç için kayıt YOK: Java istisnası veya native sinyal yakalanmadı; süreç dışarıdan (sistem/LMK/seccomp/SIGKILL) öldürülmüş olabilir.")
+        else { sb.appendLine("\n--- last_clone_crash.log ---"); sb.appendLine(blocks.joinToString("\n")) }
+        sb.appendLine("\n--- Sistem çıkış bilgisi (ApplicationExitInfo) ---")
+        sb.appendLine(exitInfo(pid))
+        val status = try { statusFile(index).takeIf { it.exists() }?.readText() } catch (_: Throwable) { null }
+        if (!status.isNullOrBlank()) { sb.appendLine("\n--- Sanal süreç durumu ---"); sb.appendLine(status) }
+        try { store.write(build("Sanal süreç $aliveMs ms içinde çöktü/kapandı", null, sb.toString(), mainProcess = true, title = TITLE_CRASH)) } catch (_: Throwable) {}
+    }
+
+    private fun readCrashBlocks(since: Long, proc: String): List<String> = try {
+        val f = crashLogFile()
+        if (!f.exists()) emptyList() else {
+            val text = f.readText()
+            Regex("(?m)^=== CLONEX_CRASH ").split(text).filter { it.isNotBlank() }.map { "=== CLONEX_CRASH $it" }
+                .filter { b ->
+                    val t = Regex("time=(\\d+)").find(b)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+                    t >= since - 500 && b.lineSequence().first().contains("proc=$proc ")
+                }.map { it.trimEnd().take(6000) }
+        }
+    } catch (_: Throwable) { emptyList() }
+
+    /** Sistem, süreç ölümünü birkaç yüz ms gecikmeyle kaydeder: kısa süre bekleyip tekrar sorar. */
+    private fun exitInfo(pid: Int): String {
+        if (Build.VERSION.SDK_INT < 30) return "(SDK < 30: ApplicationExitInfo yok)"
+        return try {
+            val am = VirtualCore.context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            var list = am.getHistoricalProcessExitReasons(VirtualCore.hostPackage, pid, 1)
+            var tries = 0
+            while (list.isEmpty() && tries++ < 8) { Thread.sleep(250); list = am.getHistoricalProcessExitReasons(VirtualCore.hostPackage, pid, 1) }
+            val e = list.firstOrNull() ?: return "(sistem henüz çıkış kaydı oluşturmadı)"
+            val reason = when (e.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH -> "CRASH (Java)"
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASH_NATIVE (native sinyal)"
+                android.app.ApplicationExitInfo.REASON_SIGNALED -> "SIGNALED"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW_MEMORY"
+                android.app.ApplicationExitInfo.REASON_ANR -> "ANR"
+                android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "EXIT_SELF (süreç kendini kapattı)"
+                android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "INITIALIZATION_FAILURE"
+                android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE -> "PERMISSION_CHANGE"
+                android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "EXCESSIVE_RESOURCE_USAGE"
+                android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED -> "DEPENDENCY_DIED"
+                android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "USER_REQUESTED"
+                android.app.ApplicationExitInfo.REASON_USER_STOPPED -> "USER_STOPPED"
+                else -> "reason=${e.reason}"
+            }
+            "neden: $reason · status/sinyal: ${e.status} · önem: ${e.importance} · açıklama: ${e.description ?: "-"} · süreç: ${e.processName}"
+        } catch (t: Throwable) { "(alınamadı: ${t.javaClass.simpleName}: ${t.message})" }
+    }
+
+    /** :vN süreci: native sinyal işleyicisini (SIGSEGV/SIGABRT/SIGBUS/…) ortak çökme dosyasına yazacak şekilde kurar. */
+    fun installNativeHandler() {
+        try {
+            if (NativeEngine.load()) NativeEngine.installCrashHandler(crashLogFile().path, VirtualCore.processName)
+            else appendStatus(listOf("Native çökme işleyicisi KURULAMADI: libvspace yüklenemedi (${NativeEngine.error})"))
+        } catch (t: Throwable) { appendStatus(listOf("Native çökme işleyicisi kurulamadı: ${t.javaClass.simpleName}: ${t.message}")) }
+    }
+
+    private fun appendJavaBlock(th: Thread, e: Throwable) {
+        try {
+            val sw = StringWriter(); e.printStackTrace(PrintWriter(sw))
+            crashLogFile().appendText(
+                "=== CLONEX_CRASH time=${System.currentTimeMillis()} proc=${VirtualCore.processName} pid=${Process.myPid()} kind=JAVA thread=${th.name} ===\n" +
+                    "${e.javaClass.name}: ${e.message}\n${sw.toString().lines().take(60).joinToString("\n")}\n",
+            )
+        } catch (_: Throwable) {}
     }
 
     /** Ana surecte, klon bir sure sonra baglanmadiysa. */
@@ -47,8 +140,9 @@ object CrashReports {
         try { store.write(text) } catch (_: Throwable) {}
     }
 
-    private fun build(stage: String, t: Throwable?, extra: String, mainProcess: Boolean = false): String {
+    private fun build(stage: String, t: Throwable?, extra: String, mainProcess: Boolean = false, title: String = TITLE_START): String {
         val sb = StringBuilder()
+        sb.appendLine(title)
         sb.appendLine("Aşama: $stage")
         sb.appendLine("Zaman: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
         sb.appendLine("Cihaz: ${Build.MANUFACTURER} ${Build.MODEL} · SDK ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.SUPPORTED_ABIS.firstOrNull()}")
@@ -59,6 +153,7 @@ object CrashReports {
             if (VClient.spoofReport.isNotEmpty()) sb.appendLine("Spoof: ${VClient.spoofReport}")
         }
         if (extra.isNotBlank()) { sb.appendLine(); sb.appendLine(extra) }
+        if (!mainProcess && VClient.compatNotes.isNotEmpty()) { sb.appendLine(); sb.appendLine("Uyumluluk notları: ${VClient.compatNotes}") }
         if (t != null) {
             sb.appendLine(); sb.appendLine("Hata: ${t.javaClass.name}: ${t.message}")
             val sw = StringWriter(); t.printStackTrace(PrintWriter(sw))
@@ -82,7 +177,8 @@ object CrashReports {
     fun installUncaughtHandler() {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, e ->
-            try { record("Çökme (iş parçacığı: ${th.name})", e) } catch (_: Throwable) {}
+            appendJavaBlock(th, e)
+            try { recordCrashReport("Yakalanmayan Java hatası (iş parçacığı: ${th.name})", e, "Klon: ${VClient.pkg ?: "(bağlı değil)"} #${VClient.slot}") } catch (_: Throwable) {}
             prev?.uncaughtException(th, e)
         }
     }

@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "crash_handler.h"
 #include "io_hooks.h"
 #include "log.h"
 
@@ -49,6 +50,11 @@ jlongArray NativeStats(JNIEnv* env, jclass) {
     return arr;
 }
 
+jboolean NativeInstallCrashHandler(JNIEnv* env, jclass, jstring path, jstring proc) {
+    std::string p = ToStd(env, path), n = ToStd(env, proc);
+    return vspace::InstallCrashHandler(p.c_str(), n.c_str()) ? JNI_TRUE : JNI_FALSE;
+}
+
 jboolean NativeIsEnabled(JNIEnv*, jclass) { return vspace::IoEnabled() ? JNI_TRUE : JNI_FALSE; }
 
 const JNINativeMethod kMethods[] = {
@@ -56,6 +62,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeEnable", "()I", reinterpret_cast<void*>(NativeEnable)},
     {"nativeRedirect", "(Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(NativeRedirect)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(NativeStats)},
+    {"nativeInstallCrashHandler", "(Ljava/lang/String;Ljava/lang/String;)Z", reinterpret_cast<void*>(NativeInstallCrashHandler)},
     {"nativeIsEnabled", "()Z", reinterpret_cast<void*>(NativeIsEnabled)},
 };
 

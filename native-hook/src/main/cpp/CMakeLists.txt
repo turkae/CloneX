@@ -5,6 +5,7 @@ add_library(vspace SHARED
         path_rules.cpp
         elf_hook.cpp
         io_hooks.cpp
+        crash_handler.cpp
         vspace_jni.cpp)
 
 target_include_directories(vspace PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

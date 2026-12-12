@@ -28,11 +28,17 @@ object ActivityManagerHook {
     }
 
     private fun installSingleton(holder: String, field: String, ifaceName: String) {
-        val hc = Refl.clazz(holder) ?: return
-        val iface = Refl.clazz(ifaceName) ?: return
-        val singleton = Refl.getStatic(hc, field) ?: return
-        Refl.call(singleton, "get")                     // tembel olusturmayi tetikle
-        val current = Refl.get(singleton, "mInstance") ?: return
+        val hc = Refl.clazz(holder) ?: throw IllegalStateException("$holder sınıfı yok")
+        val iface = Refl.clazz(ifaceName) ?: throw IllegalStateException("$ifaceName arayüzü yok")
+        // Alan adı sürümler arasında değişebilir (SDK 36–37): önce ad, sonra android.util.Singleton tipine göre ara.
+        val singleton = Refl.getStatic(hc, field)
+            ?: hc.declaredFields.firstOrNull { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type.name == "android.util.Singleton" }
+                ?.let { f -> try { f.isAccessible = true; f.get(null) } catch (_: Throwable) { null } }
+            ?: throw IllegalStateException("$holder içinde Singleton alanı bulunamadı")
+        try { Refl.call(singleton, "get") } catch (_: Throwable) {}   // tembel olusturmayi tetikle
+        val current = Refl.get(singleton, "mInstance")
+            ?: Refl.fieldByType(singleton.javaClass, Any::class.java)?.let { null }
+            ?: throw IllegalStateException("$holder Singleton.mInstance boş")
         if (java.lang.reflect.Proxy.isProxyClass(current.javaClass)) return
         Refl.set(singleton, "mInstance", ProxyFactory.create(iface, AmsHandler(current)))
         Log.i(TAG, "$ifaceName kancasi kuruldu")

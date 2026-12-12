@@ -2,6 +2,7 @@
 #include "io_hooks.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -32,6 +33,7 @@ std::atomic<long long> g_slots{0};
 std::vector<HookEntry> g_entries;
 std::mutex g_rehook_mutex;
 thread_local bool t_in_rehook = false;
+std::atomic<bool> g_rehook_pending{false};
 
 struct Redirected {
     char buf[PATH_MAX];
@@ -50,14 +52,22 @@ T Resolve(const char* name) {
     return reinterpret_cast<T>(dlsym(RTLD_DEFAULT, name));
 }
 
+// dlopen'dan sonra yeni modulleri kancala. Guvenlik:
+//  - try_lock: baska bir thread zaten kancalama yapiyorsa (ve linker kilidini bekliyorsa) kilitlenme yerine atla;
+//  - errno/dlerror durumu korunur (dlopen basari yolunu bozmasin);
+//  - yeniden giris engellenir.
 void Rehook() {
-    if (t_in_rehook) return;
+    if (t_in_rehook || !g_enabled.load(std::memory_order_relaxed)) return;
+    const int saved_errno = errno;
     t_in_rehook = true;
-    {
-        std::lock_guard<std::mutex> lock(g_rehook_mutex);
+    if (g_rehook_mutex.try_lock()) {
         g_slots += HookAllModules(g_entries);
+        g_rehook_mutex.unlock();
+    } else {
+        g_rehook_pending.store(true);
     }
     t_in_rehook = false;
+    errno = saved_errno;
 }
 
 // ---- orijinal fonksiyon isaretcileri ----
@@ -197,13 +207,13 @@ char* h_realpath(const char* p, char* resolved) { Redirected r; return o_realpat
 void* h_dlopen(const char* f, int flags) {
     Redirected r;
     void* h = o_dlopen(r.Get(f), flags);
-    if (h) Rehook();
+    if (h || g_rehook_pending.exchange(false)) Rehook();
     return h;
 }
 void* h_android_dlopen_ext(const char* f, int flags, const void* ext) {
     Redirected r;
     void* h = o_android_dlopen_ext(r.Get(f), flags, ext);
-    if (h) Rehook();
+    if (h || g_rehook_pending.exchange(false)) Rehook();
     return h;
 }
 

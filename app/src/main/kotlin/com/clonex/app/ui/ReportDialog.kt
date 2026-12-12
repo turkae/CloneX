@@ -19,9 +19,12 @@ import com.clonex.app.theme.C
 @Composable
 fun StartReportDialog(text: String, onDismiss: () -> Unit) {
     val clip = LocalClipboardManager.current
+    // Rapor ilk satırında başlığını taşır ("Klon Çökme Tanılama Raporu" / "Klon Başlatma Tanılama Raporu").
+    val first = text.lineSequence().firstOrNull().orEmpty()
+    val title = if (first.startsWith("Klon ") && first.endsWith("Raporu")) first else "Klon Başlatma Tanılama Raporu"
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = C.Card, titleContentColor = C.Text, textContentColor = C.Muted,
-        title = { Text("Klon Başlatma Tanılama Raporu") },
+        title = { Text(title) },
         text = {
             Text(
                 text, color = C.Muted, fontSize = 11.sp, lineHeight = 14.sp,

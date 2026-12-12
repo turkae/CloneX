@@ -43,6 +43,7 @@ object VClient {
     @Volatile var application: Application? = null; private set
     @Volatile var settings: CloneSettings = CloneSettings(); private set
     @Volatile var spoofReport: String = ""; private set
+    @Volatile var compatNotes: String = ""; private set
 
     val isBound: Boolean get() = application != null
     val classLoader: ClassLoader? get() = (loadedApk?.let { Refl.call(it, "getClassLoader") }) as? ClassLoader
@@ -108,6 +109,12 @@ object VClient {
             val info = Refl.call(at, atc, "getPackageInfoNoCheck", ai, ActivityThreadRef.compatDefault)
                 ?: throw IllegalStateException("LoadedApk olusturulamadi")
             loadedApk = info
+            val notes = ArrayList(LoadedApkCompat.align(info, ai))
+            LoadedApkCompat.warmResources(info)?.let { notes.add(it) }
+            compatNotes = notes.joinToString("\n")
+            CrashReports.appendStatus(listOf(
+                "Klon: $pkg #$slot", "Uyumluluk notları: ${compatNotes.ifEmpty { "yok" }}", LoadedApkCompat.describe(info, ai),
+            ))
             Refl.get(at, atc, "mBoundApplication")?.let { bound ->
                 Refl.set(bound, bound.javaClass, "appInfo", ai)
                 Refl.set(bound, bound.javaClass, "info", info)
@@ -128,7 +135,7 @@ object VClient {
         } catch (t: Throwable) {
             Log.e(TAG, "bind basarisiz: $pkg", t)
             CrashReports.record("Klon bağlama (bindApplication) başarısız", t,
-                "Klon: $pkg #$slot\nAPK: ${ai.sourceDir}\nBölünmüş APK: ${ai.splitSourceDirs?.joinToString { File(it).name } ?: "yok"}\nnativeLibraryDir: ${ai.nativeLibraryDir}")
+                "Klon: $pkg #$slot\n${LoadedApkCompat.describe(loadedApk, ai)}\nUyumluluk notları: ${compatNotes.ifEmpty { "yok" }}")
             VirtualCore.processes.release(VirtualCore.stubIndex)
             application = null; loadedApk = null
             this.pkg = null; this.appInfo = null

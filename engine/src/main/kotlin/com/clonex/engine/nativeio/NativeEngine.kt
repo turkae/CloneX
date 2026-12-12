@@ -43,6 +43,11 @@ object NativeEngine {
 
     val isActive: Boolean get() = loaded && nativeIsEnabled()
 
+    /** Native sinyal çökmelerini (SIGSEGV/SIGABRT/SIGBUS/SIGFPE/SIGILL/SIGSYS) [logPath] dosyasına yazar. */
+    fun installCrashHandler(logPath: String, processName: String): Boolean =
+        load() && nativeInstallCrashHandler(logPath, processName)
+
+    @JvmStatic private external fun nativeInstallCrashHandler(logPath: String, processName: String): Boolean
     @JvmStatic private external fun nativeInit(rules: Array<String>): Int
     @JvmStatic private external fun nativeEnable(): Int
     @JvmStatic private external fun nativeRedirect(path: String): String?

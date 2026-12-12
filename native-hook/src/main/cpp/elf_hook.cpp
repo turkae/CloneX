@@ -3,6 +3,7 @@
 #include "elf_hook.h"
 
 #include <elf.h>
+#include <errno.h>
 #include <link.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -77,26 +78,56 @@ std::vector<Region> ReadMaps() {
     return out;
 }
 
+// maps adres sirasindadir: ikili aramayla bolgeyi bul.
+const Region* FindRegion(const std::vector<Region>& maps, uintptr_t addr) {
+    size_t lo = 0, hi = maps.size();
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (addr < maps[mid].start) hi = mid;
+        else if (addr >= maps[mid].end) lo = mid + 1;
+        else return &maps[mid];
+    }
+    return nullptr;
+}
+
 int ProtOf(const std::vector<Region>& maps, uintptr_t addr) {
-    for (const Region& r : maps)
-        if (addr >= r.start && addr < r.end) return r.prot;
-    return -1;
+    const Region* r = FindRegion(maps, addr);
+    return r ? r->prot : -1;
+}
+
+// [addr, addr+len) tamamen okunabilir (PROT_READ) bolgelerde mi? "---p" sayfalara (guard/PROT_NONE) dokunmayi engeller.
+bool Readable(const std::vector<Region>& maps, uintptr_t addr, size_t len) {
+    if (len == 0) return true;
+    const uintptr_t end = addr + len;
+    if (end < addr) return false;
+    uintptr_t cur = addr;
+    while (cur < end) {
+        const Region* r = FindRegion(maps, cur);
+        if (!r || !(r->prot & PROT_READ)) return false;
+        cur = r->end;
+    }
+    return true;
 }
 
 bool PatchSlot(const std::vector<Region>& maps, uintptr_t slot, void* value) {
+    if (slot % sizeof(void*) != 0) return false;
+    const int prot = ProtOf(maps, slot);
+    if (prot <= 0 || !(prot & PROT_READ)) return false;   // okunamayan sayfaya hic dokunma (SIGSEGV riski)
     void** p = reinterpret_cast<void**>(slot);
     if (*p == value) return false;
     const uintptr_t page_size = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
     const uintptr_t page = slot & ~(page_size - 1);
-    int prot = ProtOf(maps, slot);
-    if (prot < 0) return false;
     bool changed_prot = false;
     if (!(prot & PROT_WRITE)) {
-        if (mprotect(reinterpret_cast<void*>(page), page_size, prot | PROT_WRITE) != 0) return false;
+        if (mprotect(reinterpret_cast<void*>(page), page_size, prot | PROT_WRITE) != 0) {
+            VLOGW("mprotect(RW) basarisiz slot=%p: %s", reinterpret_cast<void*>(slot), strerror(errno));
+            return false;
+        }
         changed_prot = true;
     }
     *p = value;
-    if (changed_prot) mprotect(reinterpret_cast<void*>(page), page_size, prot);
+    if (changed_prot && mprotect(reinterpret_cast<void*>(page), page_size, prot) != 0)
+        VLOGW("mprotect(geri al) basarisiz sayfa=%p: %s", reinterpret_cast<void*>(page), strerror(errno));
     return true;
 }
 
@@ -146,7 +177,9 @@ void HandleReloc(const Module& m, Ctx* ctx, uintptr_t r_offset, uintptr_t r_info
     if (type != R_JUMP_SLOT && type != R_GLOB_DAT && type != R_ABS) return;
     const uint32_t sym = static_cast<uint32_t>(ELF_R_SYM(r_info));
     if (sym == 0) return;
+    if (!Readable(ctx->maps, reinterpret_cast<uintptr_t>(&m.symtab[sym]), sizeof(ElfW(Sym)))) return;
     const char* name = m.strtab + m.symtab[sym].st_name;
+    if (!Readable(ctx->maps, reinterpret_cast<uintptr_t>(name), 1)) return;
     for (const HookEntry& e : *ctx->entries) {
         if (strcmp(name, e.symbol) == 0) {
             if (PatchSlot(ctx->maps, m.bias + r_offset, e.replacement)) ctx->patched++;
@@ -157,6 +190,7 @@ void HandleReloc(const Module& m, Ctx* ctx, uintptr_t r_offset, uintptr_t r_info
 
 void WalkRel(const Module& m, Ctx* ctx, uintptr_t table, size_t bytes, bool rela) {
     if (!table || !bytes) return;
+    if (!Readable(ctx->maps, Abs(m.bias, table), bytes)) return;
     if (rela) {
         auto* r = reinterpret_cast<const ElfW(Rela)*>(Abs(m.bias, table));
         for (size_t i = 0; i < bytes / sizeof(ElfW(Rela)); ++i) HandleReloc(m, ctx, r[i].r_offset, r[i].r_info);
@@ -169,6 +203,7 @@ void WalkRel(const Module& m, Ctx* ctx, uintptr_t table, size_t bytes, bool rela
 // Android APS2 packed relocations (bionic linker_reloc_iterator.h ile ayni algoritma).
 void WalkPacked(const Module& m, Ctx* ctx, uintptr_t table, size_t bytes, bool rela) {
     if (!table || bytes < 4) return;
+    if (!Readable(ctx->maps, Abs(m.bias, table), bytes)) return;
     const uint8_t* data = reinterpret_cast<const uint8_t*>(Abs(m.bias, table));
     if (memcmp(data, "APS2", 4) != 0) return;
     Reader rd{data + 4, data + bytes};
@@ -241,6 +276,10 @@ int Callback(struct dl_phdr_info* info, size_t, void* data) {
         }
     }
     if (!m.symtab || !m.strtab) return 0;
+    // Tablolar okunamiyorsa (kismen eslenmis / korumali modul) bu modulu atla.
+    if (!Readable(ctx->maps, reinterpret_cast<uintptr_t>(m.symtab), sizeof(ElfW(Sym))) ||
+        !Readable(ctx->maps, reinterpret_cast<uintptr_t>(m.strtab), 1))
+        return 0;
     WalkRel(m, ctx, m.jmprel, m.pltrelsz, m.pltrel_is_rela);
     WalkRel(m, ctx, m.rel, m.relsz, false);
     WalkRel(m, ctx, m.rela, m.relasz, true);

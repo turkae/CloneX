@@ -71,6 +71,7 @@ object VirtualCore {
         initialized = true
         if (kind == ProcessKind.STUB) {
             CrashReports.installUncaughtHandler()
+            CrashReports.installNativeHandler()
             HookInstaller.installAll()
             CrashReports.writeStatus(listOf(
                 "SDK=${android.os.Build.VERSION.SDK_INT}",
@@ -199,16 +200,36 @@ object VirtualCore {
         }
     }
 
-    /** Surec belirli sure icinde kayit olmazsa "acilmadi" raporu uretir (sessiz 0/8 durumunu bitirir). */
+    /**
+     * Ana süreç gözcüsü: (1) :vN klona bağlanıp pid kaydedene kadar bekler (25 sn aşılırsa zaman aşımı raporu),
+     * (2) süreç başladıktan sonraki 5 sn içinde ölürse çökme raporu üretir (Java/native kayıt + sistem çıkış bilgisi).
+     */
     private fun watchLaunch(pkg: String, slot: Int, idx: Int) {
         val t0 = System.currentTimeMillis()
         Thread({
             try {
-                Thread.sleep(25_000)
-                val e = processes.lookup(pkg, slot)
-                val alive = e != null && e.pid > 0 && try { android.os.Process.getThreadPriority(0); File("/proc/${e.pid}").exists() } catch (_: Throwable) { false }
-                val lt = CrashReports.latestTime()
-                if (!alive && lt < t0) CrashReports.recordTimeout(pkg, slot, idx)
+                var pid = 0
+                var seenAt = 0L
+                while (System.currentTimeMillis() - t0 < 25_000) {
+                    val e = processes.lookup(pkg, slot)
+                    if (e != null && e.pid > 0 && File("/proc/${e.pid}").exists()) { pid = e.pid; seenAt = System.currentTimeMillis(); break }
+                    Thread.sleep(100)
+                }
+                if (pid == 0) {
+                    if (CrashReports.latestTime() < t0) CrashReports.recordTimeout(pkg, slot, idx)
+                    return@Thread
+                }
+                val window = 5_000L
+                while (System.currentTimeMillis() - seenAt < window) {
+                    if (!File("/proc/$pid").exists()) {
+                        val alive = System.currentTimeMillis() - seenAt
+                        // Java işleyicisi zaten rapor yazdıysa onu bozma; yoksa tam çökme raporu üret.
+                        Thread.sleep(300)
+                        if (CrashReports.latestTime() < t0) CrashReports.recordEarlyDeath(pkg, slot, idx, pid, t0, alive)
+                        return@Thread
+                    }
+                    Thread.sleep(100)
+                }
             } catch (_: Throwable) {}
         }, "clonex-launch-watch").apply { isDaemon = true }.start()
     }
