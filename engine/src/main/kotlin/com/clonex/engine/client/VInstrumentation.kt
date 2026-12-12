@@ -47,6 +47,11 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
      */
     override fun onException(obj: Any?, e: Throwable?): Boolean {
         if (e == null) return base.onException(obj, e)
+        // Provider kurulumu hatasi ölümcül degil: tek bir provider yuzunden pencere/cokme olmasin; uyari olarak kaydet.
+        if (e.stackTrace.any { it.methodName == "installProvider" || it.methodName == "installContentProviders" }) {
+            com.clonex.engine.diag.CrashReports.warn("Provider kurulamadı: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
+            return true
+        }
         try {
             val cl = VClient.classLoader
             val act = obj as? Activity

@@ -197,7 +197,21 @@ object VClient {
 
     private fun installProviders(at: Any, app: Application, raw: Array<ProviderInfo>?, ai: ApplicationInfo) {
         if (raw.isNullOrEmpty()) return
-        val list = raw.map { ProviderInfo(it).also { p -> p.applicationInfo = ai } }.sortedByDescending { it.initOrder }
+        // Sistem bir surece YALNIZCA o surecin provider'larini verir. Klon tek surecte (:vN) calistigi icin
+        // android:process ile BASKA bir surece atanmis provider'lar (kendi dex/baglamlari orada yuklenir) atlanmali;
+        // aksi halde ana surecte olmayan siniflar ClassNotFoundException verir.
+        val mainProc = ai.processName?.takeIf { it.isNotEmpty() } ?: ai.packageName
+        val skipped = ArrayList<String>()
+        val list = raw.filter { p ->
+            val ok = p.multiprocess || p.processName.isNullOrEmpty() || p.processName == mainProc
+            if (!ok) skipped.add("${p.name} (${p.processName})")
+            ok
+        }.map { ProviderInfo(it).also { p -> p.applicationInfo = ai } }.sortedByDescending { it.initOrder }
+        if (skipped.isNotEmpty()) {
+            compatNotes += "\nBaşka sürece ait ${skipped.size} provider atlandı: ${skipped.take(6).joinToString()}"
+            CrashReports.warn("Atlanan provider'lar (android:process): ${skipped.joinToString()}")
+        }
+        if (list.isEmpty()) return
         try { Refl.call(at, ActivityThreadRef.clazz, "installContentProviders", app, list) }
         catch (t: Throwable) { Log.e(TAG, "provider kurulumu", t) }
     }

@@ -29,6 +29,19 @@ object CrashReports {
         try { statusFile(VirtualCore.stubIndex).writeText(lines.joinToString("\n")) } catch (_: Throwable) {}
     }
 
+    /** Ölümcül olmayan sorunlar: açılır pencere göstermez; sonraki çökme raporlarına eklenir. */
+    fun warn(text: String) {
+        try {
+            val f = File(VirtualCore.paths.stateDir, "warnings.log")
+            if (f.exists() && f.length() > 20_000) f.writeText(f.readText().takeLast(8_000))
+            f.appendText("[${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}] $text\n")
+        } catch (_: Throwable) {}
+    }
+
+    private fun warningsTail(): String = try {
+        File(VirtualCore.paths.stateDir, "warnings.log").takeIf { it.exists() }?.readText()?.takeLast(3_000).orEmpty()
+    } catch (_: Throwable) { "" }
+
     fun appendStatus(lines: List<String>) {
         if (VirtualCore.stubIndex < 0) return
         try { statusFile(VirtualCore.stubIndex).appendText("\n" + lines.joinToString("\n")) } catch (_: Throwable) {}
@@ -155,6 +168,7 @@ object CrashReports {
         }
         if (extra.isNotBlank()) { sb.appendLine(); sb.appendLine(extra) }
         if (!mainProcess && VClient.compatNotes.isNotEmpty()) { sb.appendLine(); sb.appendLine("Uyumluluk notları: ${VClient.compatNotes}") }
+        warningsTail().takeIf { it.isNotBlank() && !mainProcess }?.let { sb.appendLine(); sb.appendLine("Önceki uyarılar:"); sb.appendLine(it) }
         if (t != null) {
             sb.appendLine(); sb.appendLine("Hata: ${t.javaClass.name}: ${t.message}")
             val sw = StringWriter(); t.printStackTrace(PrintWriter(sw))
