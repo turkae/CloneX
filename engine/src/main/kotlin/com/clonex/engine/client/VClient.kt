@@ -167,7 +167,7 @@ object VClient {
         val app = application ?: return null
         return try {
             val at = ActivityThreadRef.current()
-            val prov = Refl.call(at, ActivityThreadRef.clazz, "acquireExistingProvider", app, authority, android.os.UserHandle.myUserId(), true)
+            val prov = Refl.call(at, ActivityThreadRef.clazz, "acquireExistingProvider", app, authority, Process.myUid() / 100000, true)
             (prov as? IInterface)?.asBinder()
         } catch (t: Throwable) { Log.e(TAG, "providerBinder", t); null }
     }

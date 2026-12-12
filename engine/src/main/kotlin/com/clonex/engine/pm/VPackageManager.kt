@@ -14,6 +14,7 @@ import android.os.Parcel
 import android.os.Process
 import com.clonex.engine.core.InstanceStore
 import com.clonex.engine.core.VirtualPaths
+import com.clonex.engine.reflect.Refl
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -63,12 +64,12 @@ class VPackageManager(
         val abi = meta?.abi.orEmpty()
         if (abi.isNotEmpty()) {
             ai.nativeLibraryDir = paths.libDir(pkg, abi).path
-            ai.primaryCpuAbi = abi
+            Refl.set(ai, ApplicationInfo::class.java, "primaryCpuAbi", abi)
         }
         val data = paths.guestData(slot, pkg).path
         ai.dataDir = data
         ai.deviceProtectedDataDir = data
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) ai.credentialProtectedDataDir = data
+        Refl.set(ai, ApplicationInfo::class.java, "credentialProtectedDataDir", data)
         ai.uid = Process.myUid()
         ai.enabled = true
         ai.flags = (ai.flags or ApplicationInfo.FLAG_INSTALLED) and ApplicationInfo.FLAG_PERSISTENT.inv() and ApplicationInfo.FLAG_TEST_ONLY.inv()
