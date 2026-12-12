@@ -1,0 +1,174 @@
+package com.clonex.engine.client
+
+import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.ProviderInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.IInterface
+import android.os.Looper
+import android.os.Process
+import android.util.Log
+import com.clonex.engine.VirtualCore
+import com.clonex.engine.compat.DexGuard
+import com.clonex.engine.compat.ModernAndroid
+import com.clonex.engine.core.CloneSettings
+import com.clonex.engine.intent.IntentRewriter
+import com.clonex.engine.nativeio.NativeEngine
+import com.clonex.engine.nativeio.RuleBuilder
+import com.clonex.engine.pm.ComponentKind
+import com.clonex.engine.reflect.Refl
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Sanal (:vN) surecin istemci tarafi: surec bir klona baglanir (bindApplication benzeri):
+ * native IO yonlendirme, klon LoadedApk'si, Application, ContentProvider'lar ve receiver'lar.
+ */
+object VClient {
+    private const val TAG = "VClient"
+
+    @Volatile var pkg: String? = null; private set
+    @Volatile var slot: Int = 0; private set
+    @Volatile var appInfo: ApplicationInfo? = null; private set
+    @Volatile var loadedApk: Any? = null; private set
+    @Volatile var application: Application? = null; private set
+    @Volatile var settings: CloneSettings = CloneSettings(); private set
+
+    val isBound: Boolean get() = application != null
+    val classLoader: ClassLoader? get() = (loadedApk?.let { Refl.call(it, "getClassLoader") }) as? ClassLoader
+
+    /** Bu surec verilen klona bagli mi (ya da bagli degilse baglanir)? Baska bir klona bagliysa false. */
+    fun ensureBound(pkg: String, slot: Int): Boolean {
+        if (this.pkg == pkg && this.slot == slot && application != null) return true
+        if (this.pkg != null) return false
+        return onMain { bindOnMain(pkg, slot) } ?: false
+    }
+
+    /** ProcessTable'da bu surece ayrilmis klona bagla (StubProvider / StubJobService gibi giris noktalari icin). */
+    fun ensureBoundFromTable(): Boolean {
+        if (isBound) return true
+        val e = VirtualCore.processes.owner(VirtualCore.stubIndex) ?: return false
+        return ensureBound(e.pkg, e.slot)
+    }
+
+    private fun <T> onMain(block: () -> T): T? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        var result: T? = null
+        val latch = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post { try { result = block() } finally { latch.countDown() } }
+        return if (latch.await(30, TimeUnit.SECONDS)) result else null
+    }
+
+    @Synchronized
+    private fun bindOnMain(pkg: String, slot: Int): Boolean {
+        if (application != null) return this.pkg == pkg && this.slot == slot
+        val vpm = VirtualCore.vpm
+        if (!vpm.isInstalled(pkg, slot)) return false
+        val ai = vpm.applicationInfo(pkg, slot) ?: return false
+        val vp = vpm.getPackage(pkg) ?: return false
+        // Erken ata: bind sirasindaki sistem cagrilari (hostify) bu degerleri kullanir.
+        this.pkg = pkg; this.slot = slot; this.appInfo = ai
+        try {
+            val paths = VirtualCore.paths
+            paths.prepareGuestDirs(slot, pkg)
+            // Android 14+: sinif yukleyiciden once tum kod dosyalari salt-okunur.
+            DexGuard.protect(paths.baseApk(pkg))
+            ai.splitSourceDirs?.forEach { DexGuard.protect(File(it)) }
+            ai.nativeLibraryDir?.let { DexGuard.protectTree(File(it)) }
+
+            NativeEngine.activate(RuleBuilder.build(paths, slot, pkg))
+
+            settings = VirtualCore.settings(pkg, slot).let { s ->
+                if (s.spoofAndroidId && s.androidId.isBlank()) {
+                    s.copy(androidId = CloneSettings.randomAndroidId()).also { VirtualCore.updateSettings(pkg, slot, it) }
+                } else s
+            }
+            Spoofer.applyBuild(settings)
+
+            val at = ActivityThreadRef.current()
+            val atc = ActivityThreadRef.clazz
+            val info = Refl.call(at, atc, "getPackageInfoNoCheck", ai, ActivityThreadRef.compatDefault)
+                ?: throw IllegalStateException("LoadedApk olusturulamadi")
+            loadedApk = info
+            Refl.get(at, atc, "mBoundApplication")?.let { bound ->
+                Refl.set(bound, bound.javaClass, "appInfo", ai)
+                Refl.set(bound, bound.javaClass, "info", info)
+            }
+            val app = Refl.call(info, info.javaClass, "makeApplication", false, null) as Application
+            application = app
+            Refl.set(at, atc, "mInitialApplication", app)
+
+            installProviders(at, app, vp.archiveInfo.providers, ai)
+            registerReceivers(app, pkg, slot)
+
+            val instr = Refl.get(at, atc, "mInstrumentation") as android.app.Instrumentation
+            instr.callApplicationOnCreate(app)
+            VirtualCore.processes.registerPid(VirtualCore.stubIndex, pkg, slot, Process.myPid())
+            Log.i(TAG, "bagli: $pkg slot=$slot surec=${VirtualCore.processName}")
+            return true
+        } catch (t: Throwable) {
+            Log.e(TAG, "bind basarisiz: $pkg", t)
+            application = null; loadedApk = null
+            this.pkg = null; this.appInfo = null
+            return false
+        }
+    }
+
+    private fun installProviders(at: Any, app: Application, raw: Array<ProviderInfo>?, ai: ApplicationInfo) {
+        if (raw.isNullOrEmpty()) return
+        val list = raw.map { ProviderInfo(it).also { p -> p.applicationInfo = ai } }.sortedByDescending { it.initOrder }
+        try { Refl.call(at, ActivityThreadRef.clazz, "installContentProviders", app, list) }
+        catch (t: Throwable) { Log.e(TAG, "provider kurulumu", t) }
+    }
+
+    /** Klonun manifest receiver'larini calisma zamaninda kaydeder (surec calistigi surece implicit yayinlari alir). */
+    private fun registerReceivers(app: Application, pkg: String, slot: Int) {
+        val vp = VirtualCore.vpm.getPackage(pkg) ?: return
+        for (pc in vp.components[ComponentKind.RECEIVER].orEmpty()) {
+            for (f in pc.filters) {
+                try {
+                    ModernAndroid.registerReceiver(VirtualCore.context, GuestReceiverBridge(pc.name), IntentFilter(f), true)
+                } catch (t: Throwable) { Log.w(TAG, "receiver kaydi ${pc.name}", t) }
+            }
+        }
+    }
+
+    /** Calisma zamani kayitli kopru: gercek klon receiver'ini olusturup onReceive cagirir. */
+    private class GuestReceiverBridge(private val className: String) : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { dispatchReceiver(className, intent, this) }
+    }
+
+    /** StubReceiver / GuestReceiverBridge icinden: klon receiver'ini yaratip onReceive'i calistirir. */
+    fun dispatchReceiver(className: String, intent: Intent, stub: BroadcastReceiver) {
+        val cl = classLoader ?: return
+        val app = application ?: return
+        try {
+            val r = cl.loadClass(className).getDeclaredConstructor().newInstance() as BroadcastReceiver
+            val pending = try { Refl.call(stub, BroadcastReceiver::class.java, "getPendingResult") } catch (_: Throwable) { null }
+            if (pending != null) Refl.call(r, BroadcastReceiver::class.java, "setPendingResult", pending)
+            intent.setExtrasClassLoader(cl)
+            r.onReceive(app, intent)
+            // Klon goAsync() cagirdiysa sonucu stub'dan ayir; sistem erken bitirmesin.
+            if (pending != null && Refl.call(r, BroadcastReceiver::class.java, "getPendingResult") == null) stub.goAsync()
+        } catch (t: Throwable) {
+            Log.e(TAG, "receiver $className", t)
+        }
+    }
+
+    /** Klonun ContentProvider'inin IContentProvider baglayicisi (StubProvider.call koprusu icin). */
+    fun providerBinder(authority: String): IBinder? {
+        val app = application ?: return null
+        return try {
+            val at = ActivityThreadRef.current()
+            val prov = Refl.call(at, ActivityThreadRef.clazz, "acquireExistingProvider", app, authority, android.os.UserHandle.myUserId(), true)
+            (prov as? IInterface)?.asBinder()
+        } catch (t: Throwable) { Log.e(TAG, "providerBinder", t); null }
+    }
+}

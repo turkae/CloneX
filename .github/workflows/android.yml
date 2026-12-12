@@ -1,0 +1,68 @@
+name: Android CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # apk-vX surumunu yayinlamak icin
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK + NDK + CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006 cmake;3.22.1"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Native host testleri (yol kurallari + gercek PLT/GOT hook)
+        run: tools/native_host_test.sh
+
+      - name: Stub bilesenleri guncel mi?
+        run: |
+          python3 tools/gen_stubs.py
+          git diff --exit-code -- engine/src/main || (echo "::error::tools/gen_stubs.py ciktisi commit edilmemis" && exit 1)
+
+      - name: Birim testleri + NDK/CMake + APK derlemesi
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
+
+      - name: APK icerigini dogrula (libvspace.so her iki ABI'de)
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|armeabi-v7a)/libvspace\.so'
+          test "$(unzip -l "$APK" | grep -cE 'lib/(arm64-v8a|armeabi-v7a)/libvspace\.so')" -eq 2
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CloneX-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: GitHub Release (apk-vX)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-v${{ github.run_number }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "CloneX-${TAG}.apk"
+          gh release create "$TAG" "CloneX-${TAG}.apk" \
+            --target "${{ github.sha }}" \
+            --title "CloneX ${TAG}" \
+            --notes "Otomatik derleme — commit ${{ github.sha }} (dal: ${{ github.ref_name }}). Reklamsiz, izleyicisiz." \
+            --prerelease

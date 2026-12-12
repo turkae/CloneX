@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application>
+        <!-- Sanal surec :v0 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP0Standard" android:process=":v0" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v0" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP0SingleTop" android:process=":v0" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v0" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP0SingleTask" android:process=":v0" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v0" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP0SingleInstance" android:process=":v0" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v0" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP0Translucent" android:process=":v0" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v0" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP0" android:process=":v0" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP0" android:process=":v0" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP0" android:process=":v0" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP0" android:authorities="${applicationId}.vstub.p0" android:process=":v0" android:exported="false" android:multiprocess="false" />
+
+        <!-- Sanal surec :v1 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP1Standard" android:process=":v1" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v1" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP1SingleTop" android:process=":v1" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v1" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP1SingleTask" android:process=":v1" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v1" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP1SingleInstance" android:process=":v1" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v1" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP1Translucent" android:process=":v1" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v1" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP1" android:process=":v1" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP1" android:process=":v1" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP1" android:process=":v1" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP1" android:authorities="${applicationId}.vstub.p1" android:process=":v1" android:exported="false" android:multiprocess="false" />
+
+        <!-- Sanal surec :v2 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP2Standard" android:process=":v2" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v2" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP2SingleTop" android:process=":v2" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v2" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP2SingleTask" android:process=":v2" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v2" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP2SingleInstance" android:process=":v2" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v2" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP2Translucent" android:process=":v2" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v2" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP2" android:process=":v2" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP2" android:process=":v2" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP2" android:process=":v2" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP2" android:authorities="${applicationId}.vstub.p2" android:process=":v2" android:exported="false" android:multiprocess="false" />
+
+        <!-- Sanal surec :v3 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP3Standard" android:process=":v3" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v3" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP3SingleTop" android:process=":v3" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v3" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP3SingleTask" android:process=":v3" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v3" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP3SingleInstance" android:process=":v3" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v3" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP3Translucent" android:process=":v3" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v3" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP3" android:process=":v3" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP3" android:process=":v3" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP3" android:process=":v3" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP3" android:authorities="${applicationId}.vstub.p3" android:process=":v3" android:exported="false" android:multiprocess="false" />
+
+        <!-- Sanal surec :v4 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP4Standard" android:process=":v4" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v4" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP4SingleTop" android:process=":v4" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v4" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP4SingleTask" android:process=":v4" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v4" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP4SingleInstance" android:process=":v4" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v4" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP4Translucent" android:process=":v4" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v4" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP4" android:process=":v4" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP4" android:process=":v4" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP4" android:process=":v4" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP4" android:authorities="${applicationId}.vstub.p4" android:process=":v4" android:exported="false" android:multiprocess="false" />
+
+        <!-- Sanal surec :v5 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP5Standard" android:process=":v5" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v5" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP5SingleTop" android:process=":v5" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v5" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP5SingleTask" android:process=":v5" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v5" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP5SingleInstance" android:process=":v5" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v5" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP5Translucent" android:process=":v5" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v5" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP5" android:process=":v5" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP5" android:process=":v5" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP5" android:process=":v5" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP5" android:authorities="${applicationId}.vstub.p5" android:process=":v5" android:exported="false" android:multiprocess="false" />
+
+        <!-- Sanal surec :v6 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP6Standard" android:process=":v6" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v6" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP6SingleTop" android:process=":v6" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v6" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP6SingleTask" android:process=":v6" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v6" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP6SingleInstance" android:process=":v6" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v6" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP6Translucent" android:process=":v6" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v6" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP6" android:process=":v6" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP6" android:process=":v6" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP6" android:process=":v6" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP6" android:authorities="${applicationId}.vstub.p6" android:process=":v6" android:exported="false" android:multiprocess="false" />
+
+        <!-- Sanal surec :v7 -->
+        <activity android:name="com.clonex.engine.stub.StubActivityP7Standard" android:process=":v7" android:launchMode="standard" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v7" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP7SingleTop" android:process=":v7" android:launchMode="singleTop" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v7" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP7SingleTask" android:process=":v7" android:launchMode="singleTask" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v7" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP7SingleInstance" android:process=":v7" android:launchMode="singleInstance" android:theme="@style/VStubTheme" android:exported="false" android:taskAffinity="${applicationId}.v7" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <activity android:name="com.clonex.engine.stub.StubActivityP7Translucent" android:process=":v7" android:launchMode="standard" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:exported="false" android:taskAffinity="${applicationId}.v7" android:resizeableActivity="true" android:hardwareAccelerated="true" />
+        <service android:name="com.clonex.engine.stub.StubServiceP7" android:process=":v7" android:exported="false" />
+        <service android:name="com.clonex.engine.stub.StubJobServiceP7" android:process=":v7" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name="com.clonex.engine.stub.StubReceiverP7" android:process=":v7" android:exported="false" />
+        <provider android:name="com.clonex.engine.stub.StubProviderP7" android:authorities="${applicationId}.vstub.p7" android:process=":v7" android:exported="false" android:multiprocess="false" />
+
+    </application>
+</manifest>

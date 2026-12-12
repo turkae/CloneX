@@ -1,0 +1,10 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.cxx/
+captures/
+*.keystore
+!debug.keystore
+/native-hook/src/test/build/

@@ -1,0 +1,2 @@
+-keep class com.clonex.engine.** { *; }
+-keepclassmembers class com.clonex.engine.nativeio.NativeEngine { native <methods>; }
