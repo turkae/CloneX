@@ -103,6 +103,8 @@ object VClient {
             }
             spoofReport = Spoofer.applyBuild(settings)
             ContentProviderHook.flushSettingsProvider()
+            val wrapped = ContentProviderHook.wrapExistingProviders()
+            if (wrapped > 0) compatNotes += "\n$wrapped önbellekli provider proxy ile sarıldı"
 
             val at = ActivityThreadRef.current()
             val atc = ActivityThreadRef.clazz

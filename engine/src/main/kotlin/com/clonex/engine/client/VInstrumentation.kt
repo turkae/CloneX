@@ -27,8 +27,20 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
     }
 
     override fun newApplication(cl: ClassLoader?, className: String?, context: Context?): Application {
+        // Klon zaten baglandiysa (Application var) sistemin etkinlik baslatirken olusturdugu ikinci LoadedApk icin
+        // ikinci bir Application olusturma: mevcut tek Application'i dondur.
+        VClient.application?.let { return it }
         ContextFixer.fix(context)
         return base.newApplication(cl, className, context)
+    }
+
+    private val appCreated = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Application, Boolean>())
+
+    /** Application.onCreate bir Application icin yalnizca BIR kez calisir. */
+    override fun callApplicationOnCreate(app: Application?) {
+        if (app == null) return base.callApplicationOnCreate(app)
+        synchronized(appCreated) { if (!appCreated.add(app)) return }
+        base.callApplicationOnCreate(app)
     }
 
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {

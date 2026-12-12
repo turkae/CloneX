@@ -31,9 +31,35 @@ object ContentProviderHook {
         } catch (_: Throwable) {}
     }
 
+    /**
+     * Surec acilisinda (kancalardan ONCE) onbellege alinmis TUM saglayicilari proxy ile sarar. Aksi halde
+     * Settings.Global/System gibi cagrilar klon paket adini/AttributionSource'unu oldugu gibi sisteme gonderir ve
+     * "Package <klon> does not belong to <uid>" SecurityException'i olusur (or. Activity.attach -> PhoneWindow).
+     */
+    fun wrapExistingProviders(): Int {
+        var n = 0
+        try {
+            val at = com.clonex.engine.client.ActivityThreadRef.current()
+            val map = Refl.get(at, com.clonex.engine.client.ActivityThreadRef.clazz, "mProviderMap") as? Map<*, *> ?: return 0
+            val lock = Refl.get(at, com.clonex.engine.client.ActivityThreadRef.clazz, "mProviderMap") ?: return 0
+            synchronized(lock) {
+                for (rec in map.values.toList()) {
+                    if (rec == null) continue
+                    if (Refl.get(rec, "mLocalProvider") != null) continue       // klonun/ana uygulamanin kendi saglayicisi
+                    val holder = Refl.get(rec, "mHolder") ?: continue
+                    wrapHolder(holder)
+                    val wrapped = Refl.get(holder, holder.javaClass, "provider") ?: continue
+                    if (Refl.set(rec, "mProvider", wrapped)) n++
+                }
+            }
+        } catch (_: Throwable) {}
+        return n
+    }
+
     /** Process basinda onbelleklenmis Settings saglayicisini sifirla ki proxy'den gecsin. */
     fun resetSettingsCache() {
-        for (n in listOf("android.provider.Settings\$Secure")) {
+        for (n in listOf("android.provider.Settings\$Secure", "android.provider.Settings\$Global",
+                         "android.provider.Settings\$System", "android.provider.Settings\$Config")) {
             val c = Refl.clazz(n) ?: continue
             val holder = Refl.getStatic(c, "sProviderHolder") ?: continue
             Refl.set(holder, holder.javaClass, "mContentProvider", null)
