@@ -60,6 +60,8 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
                 info.appendLine("Tema kaynağı: 0x${Integer.toHexString(act.applicationInfo?.theme ?: 0)} · intent: ${act.intent}")
             }
             info.appendLine("Klon sınıf yükleyicisi: ${cl.toString().take(500)}")
+            info.appendLine("APK kod girdileri:\n${LoadedApkCompat.codeInventory(VClient.appInfo)}")
+            info.appendLine("Süreç adı (ActivityThread): ${android.app.Application.getProcessName()}")
             info.appendLine("Ek bilgi: ${VClient.compatNotes.ifEmpty { "yok" }}")
             com.clonex.engine.diag.CrashReports.recordCrashReport("Etkinlik başlatılamadı / yaşam döngüsü hatası", e, info.toString())
         } catch (_: Throwable) {}

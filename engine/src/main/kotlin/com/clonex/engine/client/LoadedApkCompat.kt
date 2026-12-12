@@ -45,6 +45,21 @@ object LoadedApkCompat {
         Refl.call(info, "getResources"); null
     } catch (t: Throwable) { "Kaynaklar yüklenemedi: ${t.javaClass.simpleName}: ${t.message}" }
 
+    /** APK'lardaki dex/jar benzeri kod girdilerini listeler (uygulama ikinci dex'ini kendi yukluyorsa burada gorunur). */
+    fun codeInventory(ai: ApplicationInfo?): String {
+        if (ai == null) return "(ApplicationInfo yok)"
+        val files = listOfNotNull(ai.sourceDir) + (ai.splitSourceDirs?.toList() ?: emptyList())
+        val rx = Regex("(?i)(^classes\\d*\\.dex$)|(\\.dex$)|(\\.dex\\.jar$)|(\\.odex$)|(\\.vdex$)|(secondary)|(\\.jar$)|(\\.dex\\.xz$)|(\\.dex\\.zst$)")
+        val sb = StringBuilder()
+        for (f in files) try {
+            java.util.zip.ZipFile(f).use { z ->
+                val hits = z.entries().asSequence().map { it.name }.filter { rx.containsMatchIn(it) }.take(25).toList()
+                if (hits.isNotEmpty()) sb.appendLine("${java.io.File(f).name}: ${hits.joinToString()}")
+            }
+        } catch (t: Throwable) { sb.appendLine("${java.io.File(f).name}: okunamadı (${t.javaClass.simpleName})") }
+        return sb.toString().trimEnd().ifEmpty { "(kod girdisi bulunamadı)" }
+    }
+
     /** Sinif yukleyici (dex yollari + native kutuphane dizinleri) ve split dizinleri ozeti. */
     fun describe(info: Any?, ai: ApplicationInfo?): String {
         val sb = StringBuilder()

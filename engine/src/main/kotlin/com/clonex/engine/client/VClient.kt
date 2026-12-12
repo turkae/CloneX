@@ -106,6 +106,13 @@ object VClient {
 
             val at = ActivityThreadRef.current()
             val atc = ActivityThreadRef.clazz
+            // Surec adi: Application.getProcessName()/Process.myProcessName() ActivityThread.mBoundApplication.processName'den okunur.
+            // Cok surecli uygulamalar (Meta/Instagram, Firebase, WebView) "ana surec miyim?" ve dex/AppComponentFactory
+            // kararlarini buna gore verir; klon gercek paket adiyla calismis gibi gorunmeli. ClassLoader olusmadan ONCE ata.
+            Refl.get(at, atc, "mBoundApplication")?.let { bound ->
+                val pn = ai.processName?.takeIf { it.isNotEmpty() } ?: pkg
+                if (!Refl.set(bound, bound.javaClass, "processName", pn)) compatNotes += "\nAppBindData.processName ayarlanamadı"
+            }
             val info = Refl.call(at, atc, "getPackageInfoNoCheck", ai, ActivityThreadRef.compatDefault)
                 ?: throw IllegalStateException("LoadedApk olusturulamadi")
             loadedApk = info
