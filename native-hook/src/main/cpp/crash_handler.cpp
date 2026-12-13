@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -35,7 +36,7 @@ std::atomic<int> g_in_handler{0};
 
 // ---- minik bicimlendirici (async-signal-safe) ----
 struct Out {
-    char buf[8192];
+    char buf[16384];
     size_t n = 0;
     void Str(const char* s) { while (s && *s && n + 1 < sizeof buf) buf[n++] = *s++; }
     void Ch(char c) { if (n + 1 < sizeof buf) buf[n++] = c; }
@@ -163,7 +164,8 @@ void Handler(int sig, siginfo_t* info, void* ctx) {
     const int saved_errno = errno;
     if (g_in_handler.fetch_add(1) == 0 && g_reports.load() < kMaxReports) {
         g_reports.fetch_add(1);
-        Out o;
+        static Out o;   // alternatif sinyal yiginini sisirmemek icin statik (g_in_handler tek giris saglar)
+        o.n = 0;
         struct timespec ts;
         clock_gettime(CLOCK_REALTIME, &ts);
         char tname[32] = {0};
@@ -185,6 +187,28 @@ void Handler(int sig, siginfo_t* info, void* ctx) {
             o.Str(" sp="); o.Hex(uc->uc_mcontext.sp); o.Ch('\n');
             t.pc[t.n++] = static_cast<uintptr_t>(uc->uc_mcontext.pc);
             t.pc[t.n++] = static_cast<uintptr_t>(uc->uc_mcontext.regs[30]);
+            // Saklayicilar: x8 = ham sistem cagrisi numarasi (tgkill=131, kill=129, exit_group=94), x0-x2 argumanlari.
+            o.Str("regs:");
+            for (int r = 0; r < 31; ++r) { o.Str(" x"); o.Dec(r); o.Ch('='); o.Hex(uc->uc_mcontext.regs[r]); }
+            o.Ch('\n');
+            // Hata ayiklama bilgisi olmayan kutuphanelerde (Meta lib'leri) kare isaretcisi zinciri kopar:
+            // yigindaki "BL/BLR sonrasi" donus adreslerini tarayip gercek cagri zincirini kur.
+            const uintptr_t sp = static_cast<uintptr_t>(uc->uc_mcontext.sp);
+            const uintptr_t kPage = 4096;
+            const uintptr_t lim = sp + 6144;
+            for (uintptr_t a = sp & ~7ul; a < lim && t.n < kMaxFrames; a += 8) {
+                unsigned char vec;
+                if (((a - sp) % kPage == 0 || a == (sp & ~7ul)) && mincore(reinterpret_cast<void*>(a & ~(kPage - 1)), kPage, &vec) != 0) break;
+                uint64_t v = *reinterpret_cast<const uint64_t*>(a);
+                if (v < 0x1000000000ull || v > 0x7fffffffffffull || (v & 3)) continue;
+                if (mincore(reinterpret_cast<void*>((v - 4) & ~(kPage - 1)), kPage, &vec) != 0) continue;
+                uint32_t ins = *reinterpret_cast<const uint32_t*>(v - 4);
+                bool bl = (ins & 0xFC000000u) == 0x94000000u, blr = (ins & 0xFFFFFC1Fu) == 0xD63F0000u;
+                if (!bl && !blr) continue;
+                bool dup = false;
+                for (int k = 0; k < t.n; ++k) if (t.pc[k] == v) dup = true;
+                if (!dup) t.pc[t.n++] = v;
+            }
         }
 #endif
         Trace u;
@@ -194,7 +218,7 @@ void Handler(int sig, siginfo_t* info, void* ctx) {
             for (int k = 0; k < t.n; ++k) if (t.pc[k] == u.pc[i]) dup = true;
             if (!dup) t.pc[t.n++] = u.pc[i];
         }
-        o.Str("geri izleme:\n");
+        o.Str("geri izleme (ilk ikisi pc/lr, sonrakiler yığın taraması + çözücü):\n");
         ResolveFrames(o, t);
         o.Ch('\n');
         int fd = open(g_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);

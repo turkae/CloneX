@@ -13,4 +13,5 @@ bool IoEnabled();
 void IoSetProcessName(const char* name);
 // Test: yonlendirme varsa okunabilir bir fd, yoksa -1 doner.
 int IoOpenCmdlineForTest(const char* path);
+int IoOverwriteArgvForTest(const char* name, char* prev, size_t cap);
 }  // namespace vspace

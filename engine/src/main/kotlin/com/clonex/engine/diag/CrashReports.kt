@@ -76,6 +76,7 @@ object CrashReports {
         else { sb.appendLine("\n--- last_clone_crash.log ---"); sb.appendLine(blocks.joinToString("\n")) }
         sb.appendLine("\n--- Sistem çıkış bilgisi (ApplicationExitInfo) ---")
         sb.appendLine(exitInfo(pid))
+        pidLog(pid).takeIf { it.isNotBlank() }?.let { sb.appendLine("\n--- Ölen sürecin günlüğü (pid $pid; istisna başlıkları + E/W/F satırları) ---"); sb.appendLine(it) }
         val status = try { statusFile(index).takeIf { it.exists() }?.readText() } catch (_: Throwable) { null }
         if (!status.isNullOrBlank()) { sb.appendLine("\n--- Sanal süreç durumu ---"); sb.appendLine(status) }
         try { store.write(build("Sanal süreç $aliveMs ms içinde çöktü/kapandı", null, sb.toString(), mainProcess = true, title = TITLE_CRASH)) } catch (_: Throwable) {}
@@ -199,6 +200,31 @@ object CrashReports {
         sb.appendLine()
         return sb.toString()
     }
+
+    /**
+     * Ölen sürecin logcat'i: yığın kareleri ("\tat ...", "Suppressed") gürültüsünü ayıklar; ÖNCE benzersiz istisna/sinyal
+     * başlıklarını (ilk oluşma sırasıyla), SONRA son E/W/F satırlarını verir. Kök neden satırı artık kesilmez.
+     */
+    private fun pidLog(pid: Int): String = try {
+        val p = ProcessBuilder("logcat", "-d", "-b", "all", "-t", "4000").redirectErrorStream(true).start()
+        val all = p.inputStream.bufferedReader().readLines()
+        p.waitFor(3, TimeUnit.SECONDS); p.destroy()
+        val mine = all.filter { Regex("""^\S+\s+\S+\s+$pid\s""").containsMatchIn(it) }
+        val noise = Regex("""^\s*(at |\.\.\. \d+ more|Suppressed:)|\sat [\w.$<>]+\(""")
+        val heads = LinkedHashSet<String>()
+        mine.forEach { l ->
+            val msg = l.substringAfter(": ", l)
+            if (!noise.containsMatchIn(msg) && Regex("Exception|Error|Caused by|FATAL|Fatal signal|Abort message|SIGABRT|failed|Failed|not initialized|couldn't|cannot|Unable|wasn't").containsMatchIn(msg)
+                && (l.contains(" E ") || l.contains(" W ") || l.contains(" F "))) heads.add(l.take(300))
+        }
+        val dbg = all.filter { it.contains(" DEBUG ") && Regex("Abort message|signal \\d|#0\\d pc").containsMatchIn(it) }.takeLast(24)
+        val tail = mine.filter { (it.contains(" E ") || it.contains(" W ") || it.contains(" F ")) && !noise.containsMatchIn(it.substringAfter(": ", it)) }.takeLast(40)
+        buildString {
+            if (heads.isNotEmpty()) { appendLine("İstisna/hata başlıkları:"); heads.take(30).forEach { appendLine(it) } }
+            if (dbg.isNotEmpty()) { appendLine("\nSistem çökme dökümü (DEBUG):"); dbg.forEach { appendLine(it.take(260)) } }
+            if (tail.isNotEmpty()) { appendLine("\nSon E/W/F satırları:"); tail.forEach { appendLine(it.take(260)) } }
+        }.trimEnd().take(6000)
+    } catch (_: Throwable) { "" }
 
     private fun ownErrors(): String = try {
         val p = ProcessBuilder("logcat", "-d", "-t", "1500", "--pid=${Process.myPid()}").redirectErrorStream(true).start()

@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -344,12 +345,50 @@ void Add(const char* name, F& orig, void* replacement) {
 
 }  // namespace
 
+// Cekirdegin /proc/<pid>/cmdline'i okudugu argv blogunu (mm->arg_start..arg_end) yerinde yeniden yazar: ham sistem
+// cagrisiyla (libc kancalarini atlayan) /proc/self/cmdline okuyan kutuphaneler de klonun surec adini gorur.
+// Dondurur: yazilan bayt sayisi, basarisizsa -1. out_prev (varsa) onceki ilk argumani alir.
+static int OverwriteArgv(const char* name, char* prev, size_t prev_cap) {
+    if (!name || !*name) return -1;
+    int fd = static_cast<int>(syscall(SYS_openat, AT_FDCWD, "/proc/self/stat", O_RDONLY | O_CLOEXEC, 0));
+    if (fd < 0) return -1;
+    char buf[1024];
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return -1;
+    buf[n] = 0;
+    // comm parantez icinde bosluk icerebilir: son ')' sonrasi alanlardan say. ')' sonrasi ilk alan 3. alan (state).
+    char* p = strrchr(buf, ')');
+    if (!p) return -1;
+    ++p;
+    unsigned long long f[2] = {0, 0};
+    int field = 3;
+    while (*p) {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+        if (field == 48 || field == 49) f[field - 48] = strtoull(p, nullptr, 10);
+        while (*p && *p != ' ') ++p;
+        ++field;
+        if (field > 49) break;
+    }
+    const uintptr_t start = static_cast<uintptr_t>(f[0]), end = static_cast<uintptr_t>(f[1]);
+    const size_t len = strlen(name) + 1;
+    if (start == 0 || end <= start || end - start < len || end - start > (1u << 16)) return -1;
+    char* a = reinterpret_cast<char*>(start);
+    if (prev && prev_cap) { strncpy(prev, a, prev_cap - 1); prev[prev_cap - 1] = 0; }
+    memset(a, 0, end - start);
+    memcpy(a, name, len);
+    return static_cast<int>(len);
+}
+
 void IoSetProcessName(const char* name) {
     if (!name || !*name) { g_has_cmdline = false; return; }
+    OverwriteArgv(name, nullptr, 0);
     strncpy(g_cmdline, name, sizeof g_cmdline - 1);
     g_cmdline[sizeof g_cmdline - 1] = 0;
     g_has_cmdline = true;
 }
+int IoOverwriteArgvForTest(const char* name, char* prev, size_t cap) { return OverwriteArgv(name, prev, cap); }
 int IoOpenCmdlineForTest(const char* path) { return OpenVirtualCmdline(path); }
 
 void IoAddRule(const std::string& from, const std::string& to) { g_rules.Add(from, to); }
