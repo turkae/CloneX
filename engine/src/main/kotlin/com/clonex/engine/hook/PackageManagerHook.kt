@@ -52,14 +52,6 @@ object PackageManagerHook {
             if (!VClient.isActive) { return forward(method, args) }
             val n = method.name
             try {
-                // Ana uygulama (CloneX) klondan gizlenir: dogrudan sorgular "kurulu degil" doner.
-                val hostPkg = VirtualCore.hostPackage
-                if (VClient.pkg != hostPkg && args.getOrNull(0) == hostPkg) {
-                    when (n) {
-                        "getPackageInfo", "getPackageInfoVersioned", "getApplicationInfo" -> return null
-                        "getPackageUid" -> return -1
-                    }
-                }
                 when (n) {
                     "getPackageInfo", "getPackageInfoVersioned" -> {
                         val pkg = args.getOrNull(0) as? String

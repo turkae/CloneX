@@ -54,7 +54,9 @@ fun CloneXApp(vm: MainViewModel) {
     var report by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
-            if (report == null) report = withContext(Dispatchers.IO) { com.clonex.engine.diag.CrashReports.latest()?.text }
+            // Raporlar artik ekranda acilmaz (dosyada saklanir); sessizce temizlenir.
+            withContext(Dispatchers.IO) { com.clonex.engine.diag.CrashReports.dismissAll() }
+            if (false && report == null) report = withContext(Dispatchers.IO) { com.clonex.engine.diag.CrashReports.latest()?.text }
             delay(2000)
         }
     }

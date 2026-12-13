@@ -19,6 +19,7 @@ object HookInstaller {
         step("Instrumentation") { VInstrumentation.install() }
         step("IActivityManager/IActivityTaskManager") { ActivityManagerHook.install() }
         step("IPackageManager") { PackageManagerHook.install() }
+        step("IWindowSession") { com.clonex.engine.hook.WindowSessionHook.install() }
         step("Sistem servisleri") { SystemServiceHooks.installAll() }
     }
 
