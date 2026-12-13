@@ -128,6 +128,8 @@ object VClient {
             NativeEngine.activate(RuleBuilder.build(paths, slot, pkg))
             // /proc/self/cmdline da klonun surec adini gostersin (Java tarafi: AppBindData.processName asagida).
             NativeEngine.setProcessName(pkg)
+            // Native kodun yol'suz dlopen("libX.so") cagrilari icin klonun lib dizini (io_hooks.cpp yedek arama).
+            ai.nativeLibraryDir?.let { try { android.system.Os.setenv("CLONEX_LIBDIR", it, true) } catch (_: Throwable) {} }
             // Process.myProcessName() ActivityThread'e degil Process.sArgV0'a bakar: stub adi (com.clonex.app:vN) sizmasin.
             if (!Refl.set(null, Process::class.java, "sArgV0", pkg)) compatNotes += "\nProcess.sArgV0 ayarlanamadı"
 

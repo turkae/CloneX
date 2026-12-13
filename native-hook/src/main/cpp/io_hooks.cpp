@@ -324,15 +324,32 @@ ssize_t h_readlink(const char* p, char* buf, size_t sz) { Redirected r; return F
 ssize_t h_readlinkat(int fd, const char* p, char* buf, size_t sz) { Redirected r; return FixLink(o_readlinkat(fd, r.Get(p), buf, sz), buf, sz); }
 char* h_realpath(const char* p, char* resolved) { Redirected r; return o_realpath(r.Get(p), resolved); }
 
+// Native kodun dlopen("libX.so") (yol'suz) cagrisi klon linker namespace'inde bulunamazsa
+// CLONEX_LIBDIR/libX.so ile yeniden denenir (ornegin WhatsApp "libs.so").
+bool LibDirCandidate(const char* f, char* out, size_t cap) {
+    if (!f || !*f || strchr(f, '/')) return false;
+    const char* dir = getenv("CLONEX_LIBDIR");
+    if (!dir || !*dir) return false;
+    if (snprintf(out, cap, "%s/%s", dir, f) >= static_cast<int>(cap)) return false;
+    return access(out, R_OK) == 0;
+}
+
 void* h_dlopen(const char* f, int flags) {
     Redirected r;
     void* h = o_dlopen(r.Get(f), flags);
+    char cand[1024];
+    if (!h && LibDirCandidate(f, cand, sizeof cand)) h = o_dlopen(cand, flags);
     if (h || g_rehook_pending.exchange(false)) Rehook();
     return h;
 }
 void* h_android_dlopen_ext(const char* f, int flags, const void* ext) {
     Redirected r;
     void* h = o_android_dlopen_ext(r.Get(f), flags, ext);
+    char cand[1024];
+    if (!h && LibDirCandidate(f, cand, sizeof cand)) {
+        h = o_android_dlopen_ext(cand, flags, ext);
+        if (!h) h = o_android_dlopen_ext(cand, flags, nullptr);
+    }
     if (h || g_rehook_pending.exchange(false)) Rehook();
     return h;
 }
