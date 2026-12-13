@@ -178,6 +178,7 @@ object VClient {
             application = app
             ContextFixer.disableAutofill(app)
             com.clonex.engine.hook.GuestLocale.apply()
+            com.clonex.engine.hook.SystemServiceHooks.patchAppWidget(app)
             CrashReports.appendStatus(listOf(
                 "Application sınıfı: ${app.javaClass.name} (manifest: ${ai.className ?: "yok"})",
                 "appComponentFactory: ${ai.appComponentFactory ?: "yok"} → LoadedApk'deki: ${Refl.get(info, info.javaClass, "mAppComponentFactory")?.javaClass?.name ?: "?"}",

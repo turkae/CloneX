@@ -185,6 +185,7 @@ object CrashReports {
         sb.appendLine("Aşama: $stage")
         sb.appendLine("Zaman: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())}")
         sb.appendLine("Cihaz: ${Build.MANUFACTURER} ${Build.MODEL} · SDK ${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) · ${Build.SUPPORTED_ABIS.firstOrNull()}")
+        sb.appendLine("Sürüm: ${try { VirtualCore.context.packageManager.getPackageInfo(VirtualCore.context.packageName, 0).versionName } catch (_: Throwable) { "?" }}")
         sb.appendLine("Süreç: ${VirtualCore.processName} (pid ${Process.myPid()})")
         if (!mainProcess) {
             sb.appendLine("Klon: ${VClient.pkg ?: "(bağlı değil)"} #${VClient.slot}")

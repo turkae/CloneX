@@ -15,7 +15,13 @@ abstract class HookHandler(protected val target: Any) : InvocationHandler {
     final override fun invoke(proxy: Any, method: Method, args: Array<out Any?>?): Any? {
         val a: Array<Any?> = if (args == null) arrayOfNulls(0) else arrayOf(*args)
         return try {
-            intercept(method, a)
+            val r = intercept(method, a)
+            // Dönüş tipi uyuşmazlığı (ör. Android 17 PackageInfoList) hedef süreci çökertmesin: gerçek sonuca dön.
+            val rt = method.returnType
+            if (r != null && rt != Void.TYPE && !Refl.box(rt).isInstance(r)) {
+                com.clonex.engine.diag.CrashReports.warn("Kanca dönüş tipi uyuşmadı: ${method.name} beklenen=${rt.name} gelen=${r.javaClass.name}; gerçek sonuç kullanıldı")
+                forward(method, a)
+            } else r
         } catch (e: InvocationTargetException) {
             throw e.targetException
         }

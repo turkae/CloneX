@@ -114,12 +114,12 @@ object PackageManagerHook {
                 val l = sliceToList(real)
                 val host = VirtualCore.hostPackage
                 val kept = l.filterNot { o -> (o as? ResolveInfo)?.let { r -> (r.activityInfo?.packageName ?: r.serviceInfo?.packageName ?: r.providerInfo?.packageName) == host } == true }
-                if (kept.size != l.size) real = newSlice(ArrayList<Any?>(kept), method.returnType) ?: real
+                if (kept.size != l.size) real = newSlice(ArrayList<Any?>(kept), method.returnType, real) ?: real
             }
             if (mine.isEmpty()) return real
             val list = ArrayList<Any?>(mine)
             if (real != null) list.addAll(sliceToList(real))
-            return newSlice(list, method.returnType) ?: real
+            return newSlice(list, method.returnType, real) ?: real
         }
 
         private fun installed(method: Method, args: Array<Any?>, packages: Boolean): Any? {
@@ -137,7 +137,7 @@ object PackageManagerHook {
             for (p in mine) {
                 if (packages) vpm.packageInfo(p, slot, flags)?.let(out::add) else vpm.applicationInfo(p, slot)?.let(out::add)
             }
-            return newSlice(out, method.returnType) ?: real
+            return newSlice(out, method.returnType, real) ?: real
         }
 
         private fun sliceToList(slice: Any): List<Any?> = try {
@@ -150,27 +150,45 @@ object PackageManagerHook {
             } catch (_: Throwable) { emptyList() }
         }
 
-        /** Yeni liste, [type] (yontemin donus tipi) ile ayni sarmalayici turunde; olusturulamazsa null. */
-        private fun newSlice(list: List<Any?>, type: Class<*>? = null): Any? {
-            val t = type?.takeIf { !it.isInterface && it != Any::class.java && !List::class.java.isAssignableFrom(it) }
+        /**
+         * Yeni liste, yöntemin dönüş tipinde ([type]) bir sarmalayıcıda. Önce yapıcı/fabrika, olmazsa [like] (gerçek sonuç)
+         * nesnesinin iç liste alanı yerinde değiştirilir. Tipe uymayan hiçbir şey döndürülmez; olmazsa null.
+         */
+        private fun newSlice(list: List<Any?>, type: Class<*>? = null, like: Any? = null): Any? {
+            val t = type?.takeIf { it != Any::class.java && !List::class.java.isAssignableFrom(it) }
                 ?: Class.forName("android.content.pm.ParceledListSlice")
-            try {
-                return Refl.newInstance(t, list)
-            } catch (_: Throwable) {}
+            fun ok(o: Any?) = o != null && t.isInstance(o)
+            try { Refl.newInstance(t, list).let { if (ok(it)) return it } } catch (_: Throwable) {}
             try {
                 for (c in t.declaredConstructors) {
                     if (c.parameterCount == 1 && c.parameterTypes[0].isAssignableFrom(ArrayList::class.java)) {
-                        c.isAccessible = true; return c.newInstance(ArrayList(list))
+                        c.isAccessible = true; val o = c.newInstance(ArrayList(list)); if (ok(o)) return o
                     }
                 }
                 for (m in t.declaredMethods) {
-                    if (java.lang.reflect.Modifier.isStatic(m.modifiers) && m.parameterCount == 1 && m.returnType == t &&
+                    if (java.lang.reflect.Modifier.isStatic(m.modifiers) && m.parameterCount == 1 && t.isAssignableFrom(m.returnType) &&
                         m.parameterTypes[0].isAssignableFrom(ArrayList::class.java)) {
-                        m.isAccessible = true; return m.invoke(null, ArrayList(list))
+                        m.isAccessible = true; val o = m.invoke(null, ArrayList(list)); if (ok(o)) return o
                     }
                 }
             } catch (_: Throwable) {}
-            Log.w(TAG, "liste sarmalayici olusturulamadi: ${t.name}")
+            // Gerçek nesnenin iç List alanını değiştir (tip korunur).
+            if (like != null && t.isInstance(like)) try {
+                var c: Class<*>? = like.javaClass
+                while (c != null && c != Any::class.java) {
+                    for (f in c.declaredFields) {
+                        if (!java.lang.reflect.Modifier.isStatic(f.modifiers) && List::class.java.isAssignableFrom(f.type)) {
+                            f.isAccessible = true; f.set(like, ArrayList(list)); return like
+                        }
+                    }
+                    c = c.superclass
+                }
+            } catch (_: Throwable) {}
+            val diag = try {
+                "ctor=" + t.declaredConstructors.joinToString { c -> c.parameterTypes.joinToString(",", "(", ")") { it.simpleName } } +
+                    " alan=" + t.declaredFields.joinToString { it.type.simpleName + " " + it.name }
+            } catch (_: Throwable) { "?" }
+            com.clonex.engine.diag.CrashReports.warn("Liste sarmalayıcı oluşturulamadı: ${t.name} $diag")
             return null
         }
     }

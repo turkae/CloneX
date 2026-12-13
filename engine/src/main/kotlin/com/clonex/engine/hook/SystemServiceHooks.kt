@@ -40,8 +40,21 @@ object SystemServiceHooks {
         hook("jobscheduler", "android.app.job.IJobScheduler", ::JobHandler)
     }
 
+    /** Uygulama bağlamının AppWidgetManager'i servis kancasından önce oluşmuş olabilir: paket adı ve servis alanını yerinde düzelt. */
+    fun patchAppWidget(ctx: android.content.Context) {
+        try {
+            val mgr = ctx.getSystemService("appwidget") ?: return
+            Refl.set(mgr, "mPackageName", com.clonex.engine.VirtualCore.hostPackage)
+            val svc = Refl.get(mgr, "mService") ?: return
+            if (!java.lang.reflect.Proxy.isProxyClass(svc.javaClass)) {
+                val iface = Refl.clazz("com.android.internal.appwidget.IAppWidgetService") ?: return
+                Refl.set(mgr, "mService", ProxyFactory.create(iface, AppWidgetHandler(svc)))
+            }
+        } catch (t: Throwable) { CrashReports.warn("AppWidgetManager yamalanamadı: ${t.message}") }
+    }
+
     private fun hook(name: String, iface: String, factory: (Any) -> HookHandler): Any? = try {
-        BinderHook.install(name, iface, factory).also { if (it == null) Log.w(TAG, "$name kancalanamadi") }
+        BinderHook.install(name, iface, factory).also { if (it == null) { Log.w(TAG, "$name kancalanamadi"); CrashReports.warn("Sistem servisi kancalanamadı: $name") } }
     } catch (t: Throwable) { Log.e(TAG, "$name", t); null }
 
     private class DefaultHandler(target: Any) : HookHandler(target)
