@@ -47,6 +47,9 @@ object VClient {
 
     val isBound: Boolean get() = application != null
 
+    /** bindOnMain su an calisiyor (makeApplication + Application.onCreate dahil). */
+    @Volatile var binding: Boolean = false; private set
+
     /**
      * Klon baglama BASLADI mi (pkg/appInfo atandi)? isBound'dan farki: Application.<init>/attachBaseContext sirasinda
      * da true'dur. Surec adi / paket kimligi sahteciligi tam o anlarda (Meta'nin "ana surec miyim?" denetimi) gerekir.
@@ -113,6 +116,7 @@ object VClient {
         // Klonun surec adi her zaman gercek paket adi (ana surec); stub sureci adi (com.clonex.app:vN) sizmasin.
         ai.processName = pkg
         this.pkg = pkg; this.slot = slot; this.appInfo = ai
+        binding = true
         try {
             val paths = VirtualCore.paths
             paths.prepareGuestDirs(slot, pkg)
@@ -196,6 +200,8 @@ object VClient {
             application = null; loadedApk = null
             this.pkg = null; this.appInfo = null
             return false
+        } finally {
+            binding = false
         }
     }
 

@@ -52,6 +52,14 @@ object PackageManagerHook {
             if (!VClient.isActive) { return forward(method, args) }
             val n = method.name
             try {
+                // Ana uygulama (CloneX) klondan gizlenir: dogrudan sorgular "kurulu degil" doner.
+                val hostPkg = VirtualCore.hostPackage
+                if (VClient.pkg != hostPkg && args.getOrNull(0) == hostPkg) {
+                    when (n) {
+                        "getPackageInfo", "getPackageInfoVersioned", "getApplicationInfo" -> return null
+                        "getPackageUid" -> return -1
+                    }
+                }
                 when (n) {
                     "getPackageInfo", "getPackageInfoVersioned" -> {
                         val pkg = args.getOrNull(0) as? String
@@ -108,7 +116,14 @@ object PackageManagerHook {
             val intent = args.firstOrNull { it is Intent } as? Intent
             val mine = if (intent != null) virtual(intent) else emptyList()
             ArgFix.hostify(args)
-            val real = if (intent?.component != null && mine.isNotEmpty()) null else forward(method, args)
+            var real = if (intent?.component != null && mine.isNotEmpty()) null else forward(method, args)
+            // Ana uygulamanin (CloneX) bilesenleri klonun paylasim/cozumleme listelerinde gorunmesin.
+            if (real != null) {
+                val l = sliceToList(real)
+                val host = VirtualCore.hostPackage
+                val kept = l.filterNot { o -> (o as? ResolveInfo)?.let { r -> (r.activityInfo?.packageName ?: r.serviceInfo?.packageName ?: r.providerInfo?.packageName) == host } == true }
+                if (kept.size != l.size) real = newSlice(ArrayList<Any?>(kept)) ?: real
+            }
             if (mine.isEmpty()) return real
             val list = ArrayList<Any?>(mine)
             if (real != null) list.addAll(sliceToList(real))

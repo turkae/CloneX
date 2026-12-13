@@ -270,13 +270,13 @@ object CrashReports {
             var reports = 0
             var reportedThisStall = false
             val ack = Runnable { lastAck = System.currentTimeMillis(); pendingSince = 0L; reportedThisStall = false }
-            while (reports < 2) {
+            while (reports < 1) {
                 try { Thread.sleep(500) } catch (_: InterruptedException) { return@Thread }
                 val now = System.currentTimeMillis()
                 if (pendingSince == 0L) { pendingSince = now; h.post(ack) }
                 val stalled = now - pendingSince
                 // Klon baglanirken (Application.onCreate ana is parcacigini mesgul eder, giris olayi yok) esik yuksektir: ANR degil, agir acilis.
-                val limit = if (VClient.isActive && !VClient.isBound) 15_000L else 4_000L
+                val limit = if (VClient.binding) 20_000L else 5_000L
                 if (pendingSince != 0L && stalled >= limit && !reportedThisStall) {
                     reportedThisStall = true; reports++
                     try { recordStall(stalled, main.thread) } catch (_: Throwable) {}
