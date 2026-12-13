@@ -27,8 +27,11 @@ abstract class HookHandler(protected val target: Any) : InvocationHandler {
         return forward(method, args)
     }
 
-    protected fun forward(method: Method, args: Array<Any?>): Any? =
-        try { method.invoke(target, *args) } catch (e: InvocationTargetException) { throw e.targetException }
+    /** Binder'a giden HER cagri: klon paket adi / AttributionSource ana paketle degistirilir (idempotent, merkezi filtre). */
+    protected fun forward(method: Method, args: Array<Any?>): Any? {
+        ArgFix.hostify(args)
+        return try { method.invoke(target, *args) } catch (e: InvocationTargetException) { throw e.targetException }
+    }
 }
 
 object ArgFix {
@@ -40,9 +43,14 @@ object ArgFix {
             val a = args[i]
             if (a is String) {
                 if (a == guest) args[i] = host
+            } else if (a is Array<*> && a.isArrayOf<String>()) {
+                if (a.any { it == guest }) {
+                    @Suppress("UNCHECKED_CAST")
+                    args[i] = (a as Array<String?>).map { if (it == guest) host else it }.toTypedArray()
+                }
             } else if (AttributionFixer.isAttributionSource(a)) {
                 val pkg = try { Refl.call(a!!, "getPackageName") as String? } catch (_: Throwable) { null }
-                if (pkg == guest) AttributionFixer.rebuild(a!!, host)?.let { args[i] = it }
+                if (pkg == guest || pkg == null) AttributionFixer.rebuild(a!!, host)?.let { args[i] = it }
             }
         }
     }

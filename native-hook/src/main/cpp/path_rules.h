@@ -30,6 +30,10 @@ private:
     bool sealed_ = false;
 };
 
+// Sanal konteyner icindeki (".../virtual/space_<slot>/...") calistirilabilir kod dosyasi mi? (.dex .jar .apk .odex .vdex .oat .art)
+// Android 14+ bu dosyalarin yazilabilir olmasini (SecurityException: Writable dex file) yasaklar.
+bool IsGuestCodeFile(const char* path);
+
 // '//' , '/./' ve '/../' parcalarini sozdizimsel olarak sadelestirir. Basarisizsa false.
 bool NormalizePath(const char* path, char* out, size_t cap);
 

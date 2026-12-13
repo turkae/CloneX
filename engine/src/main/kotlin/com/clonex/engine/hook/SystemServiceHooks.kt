@@ -27,6 +27,7 @@ object SystemServiceHooks {
         hook("clipboard", "android.content.IClipboard", ::DefaultHandler)
         hook("alarm", "android.app.IAlarmManager", ::DefaultHandler)
         hook("account", "android.accounts.IAccountManager", ::DefaultHandler)
+        hook("appops", "com.android.internal.app.IAppOpsService", ::DefaultHandler)
         hook("jobscheduler", "android.app.job.IJobScheduler", ::JobHandler)
     }
 

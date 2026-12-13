@@ -87,4 +87,16 @@ bool RuleSet::Reverse(const char* path, char* out, size_t cap) const {
     return Apply(path, out, cap, true);
 }
 
+bool IsGuestCodeFile(const char* path) {
+    if (!path || path[0] != '/') return false;
+    if (!strstr(path, "/virtual/space_")) return false;
+    const size_t n = strlen(path);
+    static const char* kExt[] = {".dex", ".jar", ".apk", ".odex", ".vdex", ".oat", ".art"};
+    for (const char* e : kExt) {
+        const size_t m = strlen(e);
+        if (n > m && strcmp(path + n - m, e) == 0) return true;
+    }
+    return false;
+}
+
 }  // namespace vspace

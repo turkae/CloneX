@@ -11,6 +11,9 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <stdint.h>
+#include <sys/stat.h>
+
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -50,6 +53,62 @@ struct Redirected {
         return out;
     }
 };
+
+// ---- Kod dosyasi (dex/jar/apk/odex...) salt-okunur korumasi ----
+// Yazmak icin acilan kod dosyalari izlenir; kapanista / yeniden adlandirmada chmod 0444. Okumak icin acilan
+// (ART dex yukleyici) kod dosyalari acilistan once 0444 yapilir.
+struct TrackedFd { int fd; char path[512]; };
+constexpr int kMaxTracked = 64;
+TrackedFd g_tracked[kMaxTracked];
+std::atomic<int> g_tracked_count{0};
+std::mutex g_tracked_mutex;
+
+inline bool IsWriteOpen(int flags) { return (flags & (O_WRONLY | O_RDWR | O_CREAT | O_TRUNC | O_APPEND)) != 0; }
+
+void GuardBeforeOpen(const char* path, int flags) {
+    if (!IsGuestCodeFile(path) || IsWriteOpen(flags)) return;
+    const int e = errno;
+    chmod(path, 0444);
+    errno = e;
+}
+
+int GuardAfterOpen(const char* path, int flags, int fd) {
+    if (fd < 0 || !IsWriteOpen(flags) || !IsGuestCodeFile(path) || strlen(path) >= sizeof(TrackedFd::path)) return fd;
+    const int e = errno;
+    {
+        std::lock_guard<std::mutex> lock(g_tracked_mutex);
+        for (auto& t : g_tracked) {
+            if (t.fd == -1 || t.path[0] == 0) { t.fd = fd; strncpy(t.path, path, sizeof t.path - 1); t.path[sizeof t.path - 1] = 0; g_tracked_count++; break; }
+        }
+    }
+    errno = e;
+    return fd;
+}
+
+// fd izlenen bir kod dosyasiysa yolunu alir (ve izlemeyi birakir).
+bool TakeTracked(int fd, char* out, size_t cap) {
+    if (g_tracked_count.load(std::memory_order_relaxed) == 0) return false;
+    std::lock_guard<std::mutex> lock(g_tracked_mutex);
+    for (auto& t : g_tracked) {
+        if (t.path[0] != 0 && t.fd == fd) {
+            strncpy(out, t.path, cap - 1); out[cap - 1] = 0;
+            t.path[0] = 0; t.fd = -1; g_tracked_count--;
+            return true;
+        }
+    }
+    return false;
+}
+
+void GuardAfterClose(const char* path) {
+    const int e = errno;
+    chmod(path, 0444);
+    errno = e;
+}
+
+void GuardAfterRename(int rc, const char* dest) {
+    if (rc != 0 || !IsGuestCodeFile(dest)) return;
+    GuardAfterClose(dest);
+}
 
 template <typename T>
 T Resolve(const char* name) {
@@ -102,6 +161,8 @@ using fopen_t = void* (*)(const char*, const char*);
 using symlink_t = int (*)(const char*, const char*);
 using utimensat_t = int (*)(int, const char*, const void*, int);
 using realpath_t = char* (*)(const char*, char*);
+using close_t = int (*)(int);
+using fdsan_close_t = int (*)(int, uint64_t);
 using dlopen_t = void* (*)(const char*, int);
 using dlopen_ext_t = void* (*)(const char*, int, const void*);
 
@@ -131,6 +192,8 @@ fopen_t o_fopen, o_fopen64;
 symlink_t o_symlink, o_link;
 utimensat_t o_utimensat;
 realpath_t o_realpath;
+close_t o_close;
+fdsan_close_t o_fdsan_close;
 dlopen_t o_dlopen;
 dlopen_ext_t o_android_dlopen_ext;
 
@@ -143,13 +206,25 @@ dlopen_ext_t o_android_dlopen_ext;
         va_end(ap);                                    \
     }
 
-int h_open(const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; return o_open(r.Get(p), flags, mode); }
-int h_open64(const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; return o_open64(r.Get(p), flags, mode); }
-int h_openat(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; return o_openat(fd, r.Get(p), flags, mode); }
-int h_openat64(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; return o_openat64(fd, r.Get(p), flags, mode); }
-int h_open_2(const char* p, int flags) { Redirected r; return o_open_2(r.Get(p), flags); }
-int h_openat_2(int fd, const char* p, int flags) { Redirected r; return o_openat_2(fd, r.Get(p), flags); }
-int h___openat(int fd, const char* p, int flags, int mode) { Redirected r; return o___openat(fd, r.Get(p), flags, mode); }
+int h_open(const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open(q, flags, mode)); }
+int h_open64(const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open64(q, flags, mode)); }
+int h_openat(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat(fd, q, flags, mode)); }
+int h_openat64(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat64(fd, q, flags, mode)); }
+int h_open_2(const char* p, int flags) { Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open_2(q, flags)); }
+int h_openat_2(int fd, const char* p, int flags) { Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat_2(fd, q, flags)); }
+int h___openat(int fd, const char* p, int flags, int mode) { Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o___openat(fd, q, flags, mode)); }
+
+// close / fdsan: yazilan kod dosyalari kapanista salt-okunur yapilir (Java FileOutputStream android_fdsan_close_with_tag kullanir).
+int h_close(int fd) {
+    char path[512];
+    if (TakeTracked(fd, path, sizeof path)) { int rc = o_close(fd); GuardAfterClose(path); return rc; }
+    return o_close(fd);
+}
+int h_android_fdsan_close_with_tag(int fd, uint64_t tag) {
+    char path[512];
+    if (TakeTracked(fd, path, sizeof path)) { int rc = o_fdsan_close(fd, tag); GuardAfterClose(path); return rc; }
+    return o_fdsan_close(fd, tag);
+}
 
 int h_stat(const char* p, void* s) { Redirected r; return o_stat(r.Get(p), s); }
 int h_stat64(const char* p, void* s) { Redirected r; return o_stat64(r.Get(p), s); }
@@ -172,9 +247,9 @@ int h_remove(const char* p) { Redirected r; return o_remove(r.Get(p)); }
 int h_chdir(const char* p) { Redirected r; return o_chdir(r.Get(p)); }
 int h_unlinkat(int fd, const char* p, int f) { Redirected r; return o_unlinkat(fd, r.Get(p), f); }
 
-int h_rename(const char* a, const char* b) { Redirected r1, r2; return o_rename(r1.Get(a), r2.Get(b)); }
-int h_renameat(int fa, const char* a, int fb, const char* b) { Redirected r1, r2; return o_renameat(fa, r1.Get(a), fb, r2.Get(b)); }
-int h_renameat2(int fa, const char* a, int fb, const char* b, unsigned fl) { Redirected r1, r2; return o_renameat2(fa, r1.Get(a), fb, r2.Get(b), fl); }
+int h_rename(const char* a, const char* b) { Redirected r1, r2; const char* d = r2.Get(b); int rc = o_rename(r1.Get(a), d); GuardAfterRename(rc, d); return rc; }
+int h_renameat(int fa, const char* a, int fb, const char* b) { Redirected r1, r2; const char* d = r2.Get(b); int rc = o_renameat(fa, r1.Get(a), fb, d); GuardAfterRename(rc, d); return rc; }
+int h_renameat2(int fa, const char* a, int fb, const char* b, unsigned fl) { Redirected r1, r2; const char* d = r2.Get(b); int rc = o_renameat2(fa, r1.Get(a), fb, d, fl); GuardAfterRename(rc, d); return rc; }
 int h_symlink(const char* a, const char* b) { Redirected r1, r2; return o_symlink(r1.Get(a), r2.Get(b)); }
 int h_link(const char* a, const char* b) { Redirected r1, r2; return o_link(r1.Get(a), r2.Get(b)); }
 
@@ -255,6 +330,8 @@ int IoEnable() {
     H(opendir); H(readlink); H(readlinkat); H(realpath);
     H(chmod); H(fchmodat); H(truncate); H(truncate64); H(fopen); H(fopen64); H(utimensat);
     H(dlopen); H(android_dlopen_ext);
+    H(close);
+    Add("android_fdsan_close_with_tag", o_fdsan_close, reinterpret_cast<void*>(&h_android_fdsan_close_with_tag));
 #undef H
     VLOGI("io hook: %zu sembol, %zu kural", g_entries.size(), g_rules.size());
     int n = HookAllModules(g_entries);

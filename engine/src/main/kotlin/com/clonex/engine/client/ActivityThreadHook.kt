@@ -119,6 +119,8 @@ object ActivityThreadHook {
         real.setExtrasClassLoader(VClient.classLoader)
         intentField.set(holder, real)
         infoField.set(holder, info)
+        VClient.pinLoadedApk()              // r.packageInfo aramasi bind'daki LoadedApk'yi bulsun
+        ContextWindow.begin()               // ContextImpl ana paket kimligiyle olussun (attach'ten once)
         return true
     }
 }

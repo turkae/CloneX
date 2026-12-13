@@ -43,12 +43,32 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
         base.callApplicationOnCreate(app)
     }
 
+    @Throws(InstantiationException::class, IllegalAccessException::class, ClassNotFoundException::class)
+    override fun newActivity(cl: ClassLoader?, className: String?, intent: Intent?): Activity {
+        // ContextImpl olustu; attach'ten once klon adini geri yukle.
+        ContextWindow.end()
+        return base.newActivity(cl, className, intent)
+    }
+
+    /** Etkinligin ContextImpl'i bind'daki LoadedApk'den farkliysa (sistem ikinci bir LoadedApk uretmisse) bind'dakini kullan. */
+    private fun adoptLoadedApk(activity: Activity) {
+        val mine = VClient.loadedApk ?: return
+        val impl = ContextFixer.implOf(activity) ?: return
+        val cur = Refl.get(impl, impl.javaClass, "mPackageInfo")
+        if (cur != null && cur !== mine) {
+            Refl.set(impl, impl.javaClass, "mPackageInfo", mine)
+            com.clonex.engine.diag.CrashReports.warn("Etkinlik farklı LoadedApk ile oluşmuştu; bind'daki LoadedApk ile değiştirildi")
+        }
+    }
+
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
+        adoptLoadedApk(activity)
         ContextFixer.fix(activity)
         base.callActivityOnCreate(activity, icicle)
     }
 
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?, persistentState: PersistableBundle?) {
+        adoptLoadedApk(activity)
         ContextFixer.fix(activity)
         base.callActivityOnCreate(activity, icicle, persistentState)
     }
@@ -58,6 +78,7 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
      * tam neden zinciriyle raporla ve etkinliği sessizce sonlandır. true = hata ele alındı.
      */
     override fun onException(obj: Any?, e: Throwable?): Boolean {
+        ContextWindow.end()
         if (e == null) return base.onException(obj, e)
         // Provider kurulumu hatasi ölümcül degil: tek bir provider yuzunden pencere/cokme olmasin; uyari olarak kaydet.
         if (e.stackTrace.any { it.methodName == "installProvider" || it.methodName == "installContentProviders" }) {

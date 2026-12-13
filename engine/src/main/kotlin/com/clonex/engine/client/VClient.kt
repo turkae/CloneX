@@ -103,7 +103,7 @@ object VClient {
             }
             spoofReport = Spoofer.applyBuild(settings)
             ContentProviderHook.flushSettingsProvider()
-            val wrapped = ContentProviderHook.wrapExistingProviders()
+            val wrapped = ContentProviderHook.wrapExistingProviders() + ContentProviderHook.wrapSettingsHolders()
             if (wrapped > 0) compatNotes += "\n$wrapped önbellekli provider proxy ile sarıldı"
 
             val at = ActivityThreadRef.current()
@@ -139,6 +139,7 @@ object VClient {
             registerReceivers(app, pkg, slot)
 
             verifyContextDirs(app, paths.guestData(slot, pkg))
+            isolateWebView(slot, pkg)
             val instr = Refl.get(at, atc, "mInstrumentation") as android.app.Instrumentation
             instr.callApplicationOnCreate(app)
             Log.i(TAG, "bagli: $pkg slot=$slot surec=${VirtualCore.processName}")
@@ -159,6 +160,24 @@ object VClient {
      * baslatirken (performLaunchActivity -> getPackageInfo) ayni klon icin ikinci bir LoadedApk (ve ikinci
      * Application nesnesi) olusturur. Bind'daki ornegi kaydederek tek LoadedApk / tek Application saglanir.
      */
+    /** performLaunchActivity -> getPackageInfo aramasinin bind'daki LoadedApk'yi bulmasini her etkinlikte yeniden garantiler. */
+    fun pinLoadedApk() {
+        val info = loadedApk ?: return
+        val p = pkg ?: return
+        try {
+            val at = ActivityThreadRef.current()
+            val atc = ActivityThreadRef.clazz
+            registerLoadedApk(at, atc, p, info)
+            // ActivityThread.getPackageInfo: "mResources != null && !assets.isUpToDate()" ise LoadedApk'yi YENIDEN olusturur.
+            // mResources'i bosaltmak aramanin her zaman bind'daki ornegi donmesini saglar (kaynaklar tembel yeniden kurulur).
+            Refl.set(info, info.javaClass, "mResources", null)
+            @Suppress("UNCHECKED_CAST")
+            val rp = Refl.get(at, atc, "mResourcePackages") as? MutableMap<String, Any?>
+            val lock = Refl.get(at, atc, "mResourcesManager") ?: rp
+            if (rp != null && lock != null) synchronized(lock) { rp[p] = java.lang.ref.WeakReference(info) }
+        } catch (_: Throwable) {}
+    }
+
     private fun registerLoadedApk(at: Any, atc: Class<*>, pkg: String, info: Any) {
         try {
             @Suppress("UNCHECKED_CAST")
@@ -195,6 +214,16 @@ object VClient {
         }
         if (notes.isNotEmpty()) compatNotes = (compatNotes + "\n" + notes.joinToString("\n")).trim()
         CrashReports.appendStatus(listOf("Dizin doğrulama: ${notes.ifEmpty { listOf("tamam (files/cache/code_cache sanal konteynerde, yazılabilir)") }.joinToString("; ")}"))
+    }
+
+    /** Chromium/WebView veri dizini kilidi: her klon (slot+paket) kendi son ekini kullanir. */
+    private fun isolateWebView(slot: Int, pkg: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        try {
+            android.webkit.WebView.setDataDirectorySuffix("v${slot}_" + pkg.replace('.', '_'))
+        } catch (t: Throwable) {
+            compatNotes += "\nWebView veri dizini son eki ayarlanamadı: ${t.javaClass.simpleName}"
+        }
     }
 
     private fun installProviders(at: Any, app: Application, raw: Array<ProviderInfo>?, ai: ApplicationInfo) {

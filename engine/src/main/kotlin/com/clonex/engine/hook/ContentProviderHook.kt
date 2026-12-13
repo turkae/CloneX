@@ -56,6 +56,36 @@ object ContentProviderHook {
         return n
     }
 
+    /**
+     * Settings.Global/System/Secure/Config: kendi statik ContentProviderHolder (sProviderHolder) ve
+     * NameValueCache.mProviderHolder.mContentProvider referanslarini tutar; ActivityThread.mProviderMap'ten
+     * bagimsizdir. Mevcut saglayiciyi proxy ile degistirir (null ise sifirlar: ilk erisimde AMS kancasindan gecer).
+     */
+    fun wrapSettingsHolders(): Int {
+        var n = 0
+        val iface = Refl.clazz("android.content.IContentProvider") ?: return 0
+        for (name in listOf("Global", "System", "Secure", "Config")) {
+            val cls = Refl.clazz("android.provider.Settings\$$name") ?: continue
+            for (f in cls.declaredFields) {
+                if (!java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
+                val v = try { f.isAccessible = true; f.get(null) } catch (_: Throwable) { null } ?: continue
+                val holders = ArrayList<Any>()
+                holders.add(v)
+                Refl.get(v, v.javaClass, "mProviderHolder")?.let { holders.add(it) }
+                for (h in holders) {
+                    if (Refl.field(h.javaClass, "mContentProvider") == null) continue
+                    synchronized(h) {
+                        val cur = Refl.get(h, h.javaClass, "mContentProvider")
+                        if (cur != null && !java.lang.reflect.Proxy.isProxyClass(cur.javaClass)) {
+                            if (Refl.set(h, h.javaClass, "mContentProvider", ProxyFactory.create(iface, Handler(cur)))) n++
+                        }
+                    }
+                }
+            }
+        }
+        return n
+    }
+
     /** Process basinda onbelleklenmis Settings saglayicisini sifirla ki proxy'den gecsin. */
     fun resetSettingsCache() {
         for (n in listOf("android.provider.Settings\$Secure", "android.provider.Settings\$Global",

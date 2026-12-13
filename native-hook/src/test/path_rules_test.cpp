@@ -58,6 +58,15 @@ int main() {
     CHECK(vspace::NormalizePath("/a/b/../c/./d//e", norm, sizeof norm) && std::strcmp(norm, "/a/c/d/e") == 0);
     CHECK(vspace::NormalizePath("/../..", norm, sizeof norm) && std::strcmp(norm, "/") == 0);
 
+    // kod dosyasi korumasi: yalnizca sanal konteyner icindeki dex/jar/apk/odex
+    CHECK(vspace::IsGuestCodeFile("/data/user/0/com.clonex.app/virtual/space_1/com.instagram.android/data/code_cache/x.dex"));
+    CHECK(vspace::IsGuestCodeFile("/data/data/com.clonex.app/virtual/space_0/p/data/app_dex/a.jar"));
+    CHECK(vspace::IsGuestCodeFile("/data/user/0/com.clonex.app/virtual/space_2/p/data/files/b.odex"));
+    CHECK(!vspace::IsGuestCodeFile("/data/user/0/com.clonex.app/virtual/space_1/p/data/files/note.txt"));
+    CHECK(!vspace::IsGuestCodeFile("/data/user/0/com.clonex.app/files/x.dex"));
+    CHECK(!vspace::IsGuestCodeFile("relative/virtual/space_1/x.dex"));
+    CHECK(!vspace::IsGuestCodeFile(nullptr));
+
     if (failures) return 1;
     std::puts("path_rules_test: OK");
     return 0;
