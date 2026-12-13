@@ -34,6 +34,7 @@ object SystemServiceHooks {
         hook("role", "android.app.role.IRoleManager", ::DefaultHandler)
         hook("credential", "android.credentials.ICredentialManager", ::CredentialHandler)
         hook("appops", "com.android.internal.app.IAppOpsService", ::DefaultHandler)
+        hook("locale", "android.app.ILocaleManager", ::LocaleHandler)
         hook("jobscheduler", "android.app.job.IJobScheduler", ::JobHandler)
     }
 
@@ -42,6 +43,23 @@ object SystemServiceHooks {
     } catch (t: Throwable) { Log.e(TAG, "$name", t); null }
 
     private class DefaultHandler(target: Any) : HookHandler(target)
+
+    /** Uygulama dili: klon icin yerel saklanir (ana uygulamanin dilini degistirmez). */
+    private class LocaleHandler(target: Any) : HookHandler(target) {
+        override fun intercept(method: Method, args: Array<Any?>): Any? {
+            if (!VClient.isActive) return forward(method, args)
+            when (method.name) {
+                "setApplicationLocales" -> {
+                    val list = args.firstOrNull { it is android.os.LocaleList } as? android.os.LocaleList
+                    GuestLocale.save(list)
+                    GuestLocale.apply(list ?: android.os.LocaleList.getEmptyLocaleList())
+                    return null
+                }
+                "getApplicationLocales" -> return GuestLocale.load() ?: android.os.LocaleList.getEmptyLocaleList()
+            }
+            return forward(method, args)
+        }
+    }
 
     // ---------------------------------------------------------------- Shortcut servisi
     /**

@@ -175,6 +175,7 @@ object VClient {
             val app = Refl.call(info, info.javaClass, "makeApplication", false, null) as Application
             application = app
             ContextFixer.disableAutofill(app)
+            com.clonex.engine.hook.GuestLocale.apply()
             CrashReports.appendStatus(listOf(
                 "Application sınıfı: ${app.javaClass.name} (manifest: ${ai.className ?: "yok"})",
                 "appComponentFactory: ${ai.appComponentFactory ?: "yok"} → LoadedApk'deki: ${Refl.get(info, info.javaClass, "mAppComponentFactory")?.javaClass?.name ?: "?"}",

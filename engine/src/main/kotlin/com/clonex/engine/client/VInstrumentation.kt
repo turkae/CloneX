@@ -81,7 +81,7 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)
-        ContextFixer.disableAutofill(activity)
+        ContextFixer.disableAutofill(activity); com.clonex.engine.hook.GuestLocale.apply()
         base.callActivityOnCreate(activity, icicle)
         anyActivityCreated = true
     }
@@ -89,7 +89,7 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?, persistentState: PersistableBundle?) {
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)
-        ContextFixer.disableAutofill(activity)
+        ContextFixer.disableAutofill(activity); com.clonex.engine.hook.GuestLocale.apply()
         base.callActivityOnCreate(activity, icicle, persistentState)
         anyActivityCreated = true
     }
