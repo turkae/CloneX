@@ -135,6 +135,7 @@ object VClient {
             registerLoadedApk(at, atc, pkg, info)
             val notes = ArrayList(LoadedApkCompat.align(info, ai))
             LoadedApkCompat.warmResources(info)?.let { notes.add(it) }
+            notes.addAll(ensureSharedLibraries(info, ai))
             compatNotes = notes.joinToString("\n")
             CrashReports.appendStatus(listOf(
                 "Klon: $pkg #$slot", "Uyumluluk notları: ${compatNotes.ifEmpty { "yok" }}", LoadedApkCompat.describe(info, ai),
@@ -146,6 +147,7 @@ object VClient {
             // Bu surec artik bu klona ait: hata olsa bile ana uygulama sureci "bagli" gorur (zaman asimi raporu yanlis tetiklenmesin).
             VirtualCore.processes.registerPid(VirtualCore.stubIndex, pkg, slot, Process.myPid())
             if (ai.className.isNullOrEmpty()) compatNotes += "\nUYARI: ApplicationInfo.className boş (özel Application sınıfı bulunamadı)"
+            CrashReports.keepUncaughtHandlerOnTop()   // Meta kendi isleyicisini kurunca bile Java cokmesi rapora dussun
             val app = Refl.call(info, info.javaClass, "makeApplication", false, null) as Application
             application = app
             CrashReports.appendStatus(listOf(
@@ -181,6 +183,22 @@ object VClient {
      * baslatirken (performLaunchActivity -> getPackageInfo) ayni klon icin ikinci bir LoadedApk (ve ikinci
      * Application nesnesi) olusturur. Bind'daki ornegi kaydederek tek LoadedApk / tek Application saglanir.
      */
+    /**
+     * <uses-library> jar'lari (org.apache.http.legacy gibi) klon sinif yolunda degilse ekler. SDK surumlerine gore
+     * LoadedApk sharedLibraryFiles'i yok sayabilir; BaseDexClassLoader.addDexPath ile garanti altina alinir.
+     */
+    private fun ensureSharedLibraries(info: Any, ai: ApplicationInfo): List<String> {
+        val notes = ArrayList<String>()
+        val files = ai.sharedLibraryFiles?.filter { it.endsWith(".jar") } ?: return notes
+        val cl = try { Refl.call(info, "getClassLoader") as? dalvik.system.BaseDexClassLoader } catch (_: Throwable) { null } ?: return notes
+        for (f in files) {
+            if (cl.toString().contains(f)) continue
+            try { Refl.call(cl, dalvik.system.BaseDexClassLoader::class.java, "addDexPath", f); notes.add("Ortak kütüphane sınıf yoluna eklendi: $f") }
+            catch (t: Throwable) { notes.add("Ortak kütüphane eklenemedi ($f): ${t.javaClass.simpleName}") }
+        }
+        return notes
+    }
+
     /** performLaunchActivity -> getPackageInfo aramasinin bind'daki LoadedApk'yi bulmasini her etkinlikte yeniden garantiler. */
     fun pinLoadedApk() {
         val info = loadedApk ?: return

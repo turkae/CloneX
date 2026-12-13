@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -64,6 +63,20 @@ const char* SigName(int s) {
         case SIGSYS: return "SIGSYS";
         default: return "SIG?";
     }
+}
+
+// Async-signal-safe "guvenli okuma": bellek erisilemezse SIGSEGV yerine EFAULT doner (pipe'a write ile).
+int g_probe[2] = {-1, -1};
+bool SafeRead(uintptr_t addr, void* dst, size_t n) {
+    if (g_probe[0] < 0 || n == 0 || n > 4096) return false;
+    ssize_t w = write(g_probe[1], reinterpret_cast<const void*>(addr), n);
+    if (w != static_cast<ssize_t>(n)) {
+        if (w > 0) { char junk[64]; ssize_t left = w; while (left > 0) { ssize_t r = read(g_probe[0], junk, left > 64 ? 64 : static_cast<size_t>(left)); if (r <= 0) break; left -= r; } }
+        return false;
+    }
+    size_t got = 0;
+    while (got < n) { ssize_t r = read(g_probe[0], static_cast<char*>(dst) + got, n - got); if (r <= 0) return false; got += static_cast<size_t>(r); }
+    return true;
 }
 
 struct Trace {
@@ -194,20 +207,22 @@ void Handler(int sig, siginfo_t* info, void* ctx) {
             // Hata ayiklama bilgisi olmayan kutuphanelerde (Meta lib'leri) kare isaretcisi zinciri kopar:
             // yigindaki "BL/BLR sonrasi" donus adreslerini tarayip gercek cagri zincirini kur.
             const uintptr_t sp = static_cast<uintptr_t>(uc->uc_mcontext.sp);
-            const uintptr_t kPage = 4096;
-            const uintptr_t lim = sp + 6144;
-            for (uintptr_t a = sp & ~7ul; a < lim && t.n < kMaxFrames; a += 8) {
-                unsigned char vec;
-                if (((a - sp) % kPage == 0 || a == (sp & ~7ul)) && mincore(reinterpret_cast<void*>(a & ~(kPage - 1)), kPage, &vec) != 0) break;
-                uint64_t v = *reinterpret_cast<const uint64_t*>(a);
+            uint64_t stack[384];                        // 3 KB yigin (alternatif sinyal yigini kucuk): erisilemeyen kisim atlanir
+            size_t words = 0;
+            for (size_t chunk = 0; chunk < 3; ++chunk) {
+                if (!SafeRead((sp & ~7ul) + chunk * 1024, stack + chunk * 128, 1024)) break;
+                words = (chunk + 1) * 128;
+            }
+            for (size_t i = 0; i < words && t.n < kMaxFrames; ++i) {
+                uint64_t v = stack[i];
                 if (v < 0x1000000000ull || v > 0x7fffffffffffull || (v & 3)) continue;
-                if (mincore(reinterpret_cast<void*>((v - 4) & ~(kPage - 1)), kPage, &vec) != 0) continue;
-                uint32_t ins = *reinterpret_cast<const uint32_t*>(v - 4);
+                uint32_t ins = 0;
+                if (!SafeRead(static_cast<uintptr_t>(v) - 4, &ins, 4)) continue;
                 bool bl = (ins & 0xFC000000u) == 0x94000000u, blr = (ins & 0xFFFFFC1Fu) == 0xD63F0000u;
                 if (!bl && !blr) continue;
                 bool dup = false;
                 for (int k = 0; k < t.n; ++k) if (t.pc[k] == v) dup = true;
-                if (!dup) t.pc[t.n++] = v;
+                if (!dup) t.pc[t.n++] = static_cast<uintptr_t>(v);
             }
         }
 #endif
@@ -244,7 +259,8 @@ bool InstallCrashHandler(const char* log_path, const char* process_name) {
     if (!log_path || !*log_path) return false;
     strncpy(g_path, log_path, sizeof g_path - 1);
     strncpy(g_proc, process_name ? process_name : "?", sizeof g_proc - 1);
-    if (g_installed.exchange(true)) return true;  // yol guncellendi; isleyiciler zaten kurulu
+    if (g_installed.exchange(true)) return true;
+    if (pipe2(g_probe, O_CLOEXEC | O_NONBLOCK) != 0) g_probe[0] = g_probe[1] = -1;  // yol guncellendi; isleyiciler zaten kurulu
     bool ok = true;
     for (int i = 0; i < kNumSignals; ++i) {
         struct sigaction sa;

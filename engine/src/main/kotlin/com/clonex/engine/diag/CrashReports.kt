@@ -211,19 +211,26 @@ object CrashReports {
         p.waitFor(3, TimeUnit.SECONDS); p.destroy()
         val mine = all.filter { Regex("""^\S+\s+\S+\s+$pid\s""").containsMatchIn(it) }
         val noise = Regex("""^\s*(at |\.\.\. \d+ more|Suppressed:)|\sat [\w.$<>]+\(""")
-        val heads = LinkedHashSet<String>()
+        val heads = LinkedHashMap<String, String>()
+        val fatal = ArrayList<String>()
         mine.forEach { l ->
+            val m0 = l.substringAfter(": ", l)
+            if (m0.contains("FATAL EXCEPTION") || m0.contains("Abort message") || m0.contains("Fatal signal")) fatal.add(l.take(400))
             val msg = l.substringAfter(": ", l)
             if (!noise.containsMatchIn(msg) && Regex("Exception|Error|Caused by|FATAL|Fatal signal|Abort message|SIGABRT|failed|Failed|not initialized|couldn't|cannot|Unable|wasn't").containsMatchIn(msg)
-                && (l.contains(" E ") || l.contains(" W ") || l.contains(" F "))) heads.add(l.take(300))
+                && (l.contains(" E ") || l.contains(" W ") || l.contains(" F "))) heads.putIfAbsent(msg.take(120), l.take(300))
         }
         val dbg = all.filter { it.contains(" DEBUG ") && Regex("Abort message|signal \\d|#0\\d pc").containsMatchIn(it) }.takeLast(24)
         val tail = mine.filter { (it.contains(" E ") || it.contains(" W ") || it.contains(" F ")) && !noise.containsMatchIn(it.substringAfter(": ", it)) }.takeLast(40)
         buildString {
-            if (heads.isNotEmpty()) { appendLine("İstisna/hata başlıkları:"); heads.take(30).forEach { appendLine(it) } }
+            if (fatal.isNotEmpty()) { appendLine("ÖLÜMCÜL:"); fatal.takeLast(6).forEach { appendLine(it) } }
+            // Son anlar: ölümden hemen önceki satırlar (her seviye, yığın kareleri hariç).
+            val last = mine.filter { !noise.containsMatchIn(it.substringAfter(": ", it)) }.takeLast(25)
+            if (heads.isNotEmpty()) { appendLine("İstisna/hata başlıkları (benzersiz):"); heads.values.take(30).forEach { appendLine(it) } }
+            if (last.isNotEmpty()) { appendLine("\nÖlümden önceki son 25 satır:"); last.forEach { appendLine(it.take(260)) } }
             if (dbg.isNotEmpty()) { appendLine("\nSistem çökme dökümü (DEBUG):"); dbg.forEach { appendLine(it.take(260)) } }
             if (tail.isNotEmpty()) { appendLine("\nSon E/W/F satırları:"); tail.forEach { appendLine(it.take(260)) } }
-        }.trimEnd().take(6000)
+        }.trimEnd().take(7000)
     } catch (_: Throwable) { "" }
 
     private fun ownErrors(): String = try {
@@ -242,13 +249,38 @@ object CrashReports {
         out.filter { l -> keys.any { l.contains(it) } && (l.contains(" E ") || l.contains(" W ") || l.contains(" I ")) }.takeLast(40).joinToString("\n")
     } catch (_: Throwable) { "" }
 
-    /** :vN surecinde yakalanmayan her istisnayi once rapora yaz, sonra varsayilan isleyiciye devret. */
-    fun installUncaughtHandler() {
-        val prev = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+    private class ReportingHandler(val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
+        override fun uncaughtException(th: Thread, e: Throwable) {
             appendJavaBlock(th, e)
             try { recordCrashReport("Yakalanmayan Java hatası (iş parçacığı: ${th.name})", e, "Klon: ${VClient.pkg ?: "(bağlı değil)"} #${VClient.slot}") } catch (_: Throwable) {}
             prev?.uncaughtException(th, e)
         }
+    }
+
+    /** :vN surecinde yakalanmayan her istisnayi once rapora yaz, sonra varsayilan isleyiciye devret. */
+    fun installUncaughtHandler() {
+        Thread.setDefaultUncaughtExceptionHandler(ReportingHandler(Thread.getDefaultUncaughtExceptionHandler()))
+    }
+
+    /**
+     * Instagram/Meta kendi varsayilan isleyicisini kurup bizimkini degistirir; sonra Java cokmesi rapora hic dusmez.
+     * Isleyici bizimki degilse (zincirde yoksa) uzerine sararak ustte tutar. Bind sonrasi ilk 20 sn her 250 ms kontrol edilir.
+     */
+    fun keepUncaughtHandlerOnTop() {
+        fun ensure() {
+            var h = Thread.getDefaultUncaughtExceptionHandler()
+            if (h is ReportingHandler) return
+            Thread.setDefaultUncaughtExceptionHandler(ReportingHandler(h))
+        }
+        ensure()
+        val t = Thread({
+            val end = System.currentTimeMillis() + 20_000
+            while (System.currentTimeMillis() < end) {
+                try { Thread.sleep(250) } catch (_: InterruptedException) { return@Thread }
+                try { ensure() } catch (_: Throwable) {}
+            }
+        }, "clonex-handler-keeper")
+        t.isDaemon = true
+        t.start()
     }
 }

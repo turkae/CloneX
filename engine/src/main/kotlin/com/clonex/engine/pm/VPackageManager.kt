@@ -78,6 +78,8 @@ class VPackageManager(
         ai.deviceProtectedDataDir = data
         Refl.set(ai, ApplicationInfo::class.java, "credentialProtectedDataDir", data)
         ai.uid = Process.myUid()
+        val libFiles = SharedLibs.resolve(ctx, vp.usesLibraries)
+        if (libFiles.isNotEmpty()) ai.sharedLibraryFiles = ((ai.sharedLibraryFiles?.toList() ?: emptyList()) + libFiles).distinct().toTypedArray()
         ai.enabled = true
         ai.flags = (ai.flags or ApplicationInfo.FLAG_INSTALLED) and ApplicationInfo.FLAG_PERSISTENT.inv() and ApplicationInfo.FLAG_TEST_ONLY.inv()
         if (ai.processName.isNullOrEmpty()) ai.processName = pkg

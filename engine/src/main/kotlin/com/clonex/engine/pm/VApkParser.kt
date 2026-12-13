@@ -41,12 +41,13 @@ object VApkParser {
         val pkg = info.packageName
         val comps = LinkedHashMap<ComponentKind, ArrayList<ParsedComponent>>().also { m -> ComponentKind.values().forEach { m[it] = ArrayList() } }
         val names = ArrayList<String?>()
+        val libs = LinkedHashSet<String>()
         for ((i, f) in (listOf(apk) + splits).withIndex()) {
-            val (splitName, c) = parseManifest(f, pkg)
+            val (splitName, c) = parseManifest(f, pkg, libs)
             if (i > 0) names.add(splitName)
             c.forEach { (k, v) -> comps.getValue(k).addAll(v) }
         }
-        return VPackage(pkg, info, ai, comps, findLauncher(comps), names)
+        return VPackage(pkg, info, ai, comps, findLauncher(comps), names, libs.toList())
     }
 
     private fun findLauncher(c: Map<ComponentKind, List<ParsedComponent>>): String? {
@@ -65,7 +66,7 @@ object VApkParser {
     }
 
     /** AndroidManifest.xml'i AssetManager uzerinden okuyup bilesen + intent-filter listesi cikarir. */
-    private fun parseManifest(apk: File, pkg: String): Pair<String?, Map<ComponentKind, List<ParsedComponent>>> {
+    private fun parseManifest(apk: File, pkg: String, libs: MutableSet<String>? = null): Pair<String?, Map<ComponentKind, List<ParsedComponent>>> {
         val out = ComponentKind.values().associateWith { ArrayList<ParsedComponent>() }
         var splitName: String? = null
         var am: AssetManager? = null
@@ -84,6 +85,7 @@ object VApkParser {
                     if (ev == XmlPullParser.START_TAG) {
                         when (p.name) {
                             "manifest" -> splitName = p.getAttributeValue(null, "split")
+                            "uses-library" -> p.getAttributeValue(NS, "name")?.let { libs?.add(it) }
                             "activity", "activity-alias", "service", "receiver", "provider" -> {
                                 kind = when (p.name) {
                                     "service" -> ComponentKind.SERVICE
