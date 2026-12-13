@@ -253,6 +253,7 @@ object CrashReports {
     } catch (_: Throwable) { "" }
 
     @Volatile private var watchdogStarted = false
+    @Volatile private var warnedBind = false
 
     /**
      * Ana is parcacigi bekcisi (:vN): ana thread 2,5 sn'den uzun yanit vermezse yiginini (ve digerlerinin ust karelerini)
@@ -274,9 +275,14 @@ object CrashReports {
                 val now = System.currentTimeMillis()
                 if (pendingSince == 0L) { pendingSince = now; h.post(ack) }
                 val stalled = now - pendingSince
-                if (pendingSince != 0L && stalled >= 4000 && !reportedThisStall) {
+                // Klon baglanirken (Application.onCreate ana is parcacigini mesgul eder, giris olayi yok) esik yuksektir: ANR degil, agir acilis.
+                val limit = if (VClient.isActive && !VClient.isBound) 15_000L else 4_000L
+                if (pendingSince != 0L && stalled >= limit && !reportedThisStall) {
                     reportedThisStall = true; reports++
                     try { recordStall(stalled, main.thread) } catch (_: Throwable) {}
+                } else if (pendingSince != 0L && stalled >= 4_000L && !reportedThisStall && !warnedBind) {
+                    warnedBind = true
+                    warn("Klon açılışı ana iş parçacığını ${stalled} ms meşgul etti (Application.onCreate); donma sayılmadı")
                 }
             }
         }, "clonex-main-watchdog")

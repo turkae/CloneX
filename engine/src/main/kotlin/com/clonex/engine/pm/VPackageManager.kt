@@ -33,7 +33,9 @@ class VPackageManager(
     fun meta(pkg: String): VAppMeta? =
         metas[pkg] ?: VAppInstaller.readMeta(paths, pkg)?.also { metas[pkg] = it }
 
-    fun invalidate(pkg: String) { parsed.remove(pkg); metas.remove(pkg) }
+    private val appInfos = ConcurrentHashMap<String, ApplicationInfo>()
+
+    fun invalidate(pkg: String) { parsed.remove(pkg); metas.remove(pkg); appInfos.keys.removeAll { it.startsWith("$pkg#") } }
 
     fun getPackage(pkg: String): VPackage? {
         parsed[pkg]?.let { return it }
@@ -49,7 +51,15 @@ class VPackageManager(
     fun packagesInSlot(slot: Int): List<String> = store.all().filter { it.slot == slot }.map { it.pkg }.distinct()
 
     // ---- ApplicationInfo ----
+    /** Sablon bir kez uretilir (dosya okuma/ayristirma/kutuphane arama pahali); her cagriya kopya verilir. */
     fun applicationInfo(pkg: String, slot: Int): ApplicationInfo? {
+        appInfos["$pkg#$slot"]?.let { return ApplicationInfo(it) }
+        val built = buildApplicationInfo(pkg, slot) ?: return null
+        appInfos["$pkg#$slot"] = built
+        return ApplicationInfo(built)
+    }
+
+    private fun buildApplicationInfo(pkg: String, slot: Int): ApplicationInfo? {
         val vp = getPackage(pkg) ?: return null
         val meta = meta(pkg)
         val ai = ApplicationInfo(vp.baseAppInfo)

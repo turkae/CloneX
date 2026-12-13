@@ -44,7 +44,8 @@ object PackageManagerHook {
         private val vpm get() = VirtualCore.vpm
         private val slot get() = VClient.slot
 
-        private fun isVirtual(pkg: String?): Boolean = pkg != null && VClient.isActive && vpm.isInstalled(pkg, slot)
+        private fun isVirtual(pkg: String?): Boolean =
+            pkg != null && VClient.isActive && (pkg == VClient.pkg || vpm.isInstalled(pkg, slot))   // bagli klon: disk erisimi yok
         private fun flagsOf(args: Array<Any?>, i: Int) = (args.getOrNull(i) as? Number)?.toInt() ?: 0
 
         override fun intercept(method: Method, args: Array<Any?>): Any? {

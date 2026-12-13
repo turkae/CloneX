@@ -7,9 +7,21 @@ data class CloneInstance(val pkg: String, val slot: Int, val createdAt: Long = S
 
 /** Klon ornekleri kaydi (TSV). Saf java.io. */
 class InstanceStore(private val file: File) {
+    // Dosya degismedikce (boyut + degisim zamani ayni) yeniden okunmaz: PackageManager proxy'si saniyede yuzlerce kez sorar.
+    private var cached: List<CloneInstance> = emptyList()
+    private var cachedStamp = ""
+
     @Synchronized
     fun all(): List<CloneInstance> {
-        if (!file.exists()) return emptyList()
+        if (!file.exists()) { cachedStamp = ""; cached = emptyList(); return emptyList() }
+        val stamp = "${file.lastModified()}:${file.length()}"
+        if (stamp == cachedStamp) return cached
+        val parsed = read()
+        cached = parsed; cachedStamp = stamp
+        return parsed
+    }
+
+    private fun read(): List<CloneInstance> {
         return file.readLines().mapNotNull { line ->
             val p = line.split('\t')
             if (p.size < 3) null else {
@@ -49,6 +61,7 @@ class InstanceStore(private val file: File) {
     }
 
     private fun save(list: List<CloneInstance>) {
+        cachedStamp = ""
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         tmp.writeText(list.joinToString("\n") { "${it.pkg}\t${it.slot}\t${it.createdAt}" })
