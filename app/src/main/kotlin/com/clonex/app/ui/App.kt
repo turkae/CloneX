@@ -1,5 +1,6 @@
 package com.clonex.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,8 @@ fun CloneXApp(vm: MainViewModel) {
         listOf(Tab("Sanal Alan", Icons.Default.Home), Tab("Ekle", Icons.Default.Add), Tab("Görevler", Icons.Default.List), Tab("Ayarlar", Icons.Default.Settings))
     }
     var tab by remember { mutableIntStateOf(0) }
+    // Ekle / Görevler / Ayarlar'dayken geri tuşu uygulamadan çıkmaz, Sanal Alan'a döner; Sanal Alan'da normal çıkış.
+    BackHandler(enabled = tab != 0) { tab = 0 }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
     // Sanal süreçlerden gelen çökme/başlatma raporları (engine/diag): ~2 sn'de bir kontrol edilir.
