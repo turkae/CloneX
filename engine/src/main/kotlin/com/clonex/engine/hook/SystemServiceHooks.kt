@@ -27,6 +27,11 @@ object SystemServiceHooks {
         hook("clipboard", "android.content.IClipboard", ::DefaultHandler)
         hook("alarm", "android.app.IAlarmManager", ::DefaultHandler)
         hook("account", "android.accounts.IAccountManager", ::DefaultHandler)
+        hook("shortcut", "android.content.pm.IShortcutService", ::ShortcutHandler)
+        // Context.getPackageName() ile paket adi gonderen diger yoneticiler: ana paketle iletilir (merkezi hostify).
+        hook("launcherapps", "android.content.pm.ILauncherApps", ::DefaultHandler)
+        hook("backup", "android.app.backup.IBackupManager", ::DefaultHandler)
+        hook("role", "android.app.role.IRoleManager", ::DefaultHandler)
         hook("credential", "android.credentials.ICredentialManager", ::CredentialHandler)
         hook("appops", "com.android.internal.app.IAppOpsService", ::DefaultHandler)
         hook("jobscheduler", "android.app.job.IJobScheduler", ::JobHandler)
@@ -37,6 +42,32 @@ object SystemServiceHooks {
     } catch (t: Throwable) { Log.e(TAG, "$name", t); null }
 
     private class DefaultHandler(target: Any) : HookHandler(target)
+
+    // ---------------------------------------------------------------- Shortcut servisi
+    /**
+     * ShortcutManager paket adini Context.getPackageName() (klon) ile gonderir; sistem cagri UID'sinin paketiyle
+     * karsilastirip "Calling package name mismatch" firlatir. Okuma cagrilari ana paket adiyla iletilir.
+     * Dinamik kisayol YAZMA cagrilari ise ana uygulamanin kisayollarini bozmamak icin klonda etkisiz (basarili) doner;
+     * klonun ana ekran kisayollari uygulama paneli uzerinden (Shortcuts) yonetilir.
+     */
+    private class ShortcutHandler(target: Any) : HookHandler(target) {
+        private val noop = setOf(
+            "setDynamicShortcuts", "addDynamicShortcuts", "updateShortcuts", "removeDynamicShortcuts", "removeAllDynamicShortcuts",
+            "removeLongLivedShortcuts", "disableShortcuts", "enableShortcuts", "reportShortcutUsed", "pushDynamicShortcut",
+            "setShortcutsVisibility", "updateShortcutVisibilityCallbacks",
+        )
+        override fun intercept(method: Method, args: Array<Any?>): Any? {
+            if (VClient.isActive && method.name in noop) {
+                return when (method.returnType) {
+                    java.lang.Boolean.TYPE -> true
+                    java.lang.Integer.TYPE -> 0
+                    java.lang.Long.TYPE -> 0L
+                    else -> null
+                }
+            }
+            return super.intercept(method, args)
+        }
+    }
 
     // ---------------------------------------------------------------- Credential Manager
     /**

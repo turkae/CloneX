@@ -300,8 +300,13 @@ object CrashReports {
         store.write(build("Ana iş parçacığı $ms ms donuk", null, sb.toString().take(9000), title = TITLE_STALL))
     }
 
+    @Volatile private var lastReported: Throwable? = null
+
     private class ReportingHandler(val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(th: Thread, e: Throwable) {
+            // Zincirde birden fazla ReportingHandler olabilir (Meta isleyiciyi degistirince yeniden sarilir): ayni hatayi bir kez raporla.
+            val first = synchronized(ReportingHandler::class.java) { if (lastReported === e) false else { lastReported = e; true } }
+            if (!first) { prev?.uncaughtException(th, e); return }
             appendJavaBlock(th, e)
             try { recordCrashReport("Yakalanmayan Java hatası (iş parçacığı: ${th.name})", e, "Klon: ${VClient.pkg ?: "(bağlı değil)"} #${VClient.slot}") } catch (_: Throwable) {}
             prev?.uncaughtException(th, e)
