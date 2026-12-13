@@ -61,21 +61,27 @@ object SystemServiceHooks {
 
     /** Widget servisi: klon paketi ana UID'ye ait degil; sorgular guvenli bos sonucla biter (klonun yakalanmayan hatasi olmasin). */
     private class AppWidgetHandler(target: Any) : HookHandler(target) {
+        private fun safeDefault(r: Class<*>): Any? = when {
+            r == IntArray::class.java -> IntArray(0)
+            r == java.lang.Boolean.TYPE -> false
+            r == Integer.TYPE -> 0
+            r == java.lang.Long.TYPE -> 0L
+            List::class.java.isAssignableFrom(r) -> ArrayList<Any?>()
+            else -> null
+        }
+
         override fun intercept(method: Method, args: Array<Any?>): Any? {
             if (!VClient.isActive) return forward(method, args)
+            // Klon paketine ait ComponentName (ana UID'ye ait degil): servis reddeder; widget yok = bos sonuc.
+            val guest = VClient.pkg
+            if (args.any { it is ComponentName && it.packageName == guest }) return safeDefault(method.returnType)
             return try { forward(method, args) } catch (e: SecurityException) {
-                CrashReports.warn("AppWidget ${method.name}: ${e.message}")
-                val r = method.returnType
-                when {
-                    r == IntArray::class.java -> IntArray(0)
-                    r == java.lang.Boolean.TYPE -> false
-                    r == Integer.TYPE -> 0
-                    r == java.lang.Long.TYPE -> 0L
-                    List::class.java.isAssignableFrom(r) -> ArrayList<Any?>()
-                    else -> null
-                }
+                if (warned.add(method.name)) CrashReports.warn("AppWidget ${method.name}: ${e.message}")
+                safeDefault(method.returnType)
             }
         }
+
+        private companion object { val warned = java.util.Collections.synchronizedSet(HashSet<String>()) }
     }
 
     /** Uygulama dili: klon icin yerel saklanir (ana uygulamanin dilini degistirmez). */
