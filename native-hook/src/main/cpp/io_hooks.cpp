@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <stdint.h>
+#include <sys/syscall.h>
 #include <sys/stat.h>
 
 #include <atomic>
@@ -53,6 +54,45 @@ struct Redirected {
         return out;
     }
 };
+
+// ---- Surec adi: /proc/self/cmdline ----
+// Meta/Instagram gibi uygulamalar "ana surec miyim" kararini /proc/self/cmdline'dan da verir; klon :vN adini gormemeli.
+char g_cmdline[256];
+std::atomic<bool> g_has_cmdline{false};
+
+#ifndef SYS_memfd_create
+#if defined(__aarch64__)
+#define SYS_memfd_create 279
+#elif defined(__arm__)
+#define SYS_memfd_create 385
+#elif defined(__x86_64__)
+#define SYS_memfd_create 319
+#elif defined(__i386__)
+#define SYS_memfd_create 356
+#endif
+#endif
+
+bool IsOwnCmdlinePath(const char* p) {
+    if (!p || p[0] != '/' || strncmp(p, "/proc/", 6) != 0) return false;
+    if (strcmp(p, "/proc/self/cmdline") == 0) return true;
+    char mine[64];
+    snprintf(mine, sizeof mine, "/proc/%d/cmdline", static_cast<int>(getpid()));
+    return strcmp(p, mine) == 0;
+}
+
+// Eslesirse icinde sanal cmdline olan (okunabilir, basa sarilmis) bir memfd dondurur; yoksa -1.
+int OpenVirtualCmdline(const char* p) {
+    if (!g_has_cmdline.load(std::memory_order_relaxed) || !IsOwnCmdlinePath(p)) return -1;
+    const int e = errno;
+    int fd = static_cast<int>(syscall(SYS_memfd_create, "cmdline", 1u /*MFD_CLOEXEC*/));
+    if (fd >= 0) {
+        const size_t n = strlen(g_cmdline) + 1;   // sondaki NUL dahil (gercek cmdline gibi)
+        if (write(fd, g_cmdline, n) != static_cast<ssize_t>(n)) { close(fd); fd = -1; }
+        else lseek(fd, 0, SEEK_SET);
+    }
+    errno = e;
+    return fd;
+}
 
 // ---- Kod dosyasi (dex/jar/apk/odex...) salt-okunur korumasi ----
 // Yazmak icin acilan kod dosyalari izlenir; kapanista / yeniden adlandirmada chmod 0444. Okumak icin acilan
@@ -206,13 +246,13 @@ dlopen_ext_t o_android_dlopen_ext;
         va_end(ap);                                    \
     }
 
-int h_open(const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open(q, flags, mode)); }
-int h_open64(const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open64(q, flags, mode)); }
-int h_openat(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat(fd, q, flags, mode)); }
-int h_openat64(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat64(fd, q, flags, mode)); }
-int h_open_2(const char* p, int flags) { Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open_2(q, flags)); }
-int h_openat_2(int fd, const char* p, int flags) { Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat_2(fd, q, flags)); }
-int h___openat(int fd, const char* p, int flags, int mode) { Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o___openat(fd, q, flags, mode)); }
+int h_open(const char* p, int flags, ...) { MODE_ARG(flags, mode) { int cf = OpenVirtualCmdline(p); if (cf >= 0) return cf; } Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open(q, flags, mode)); }
+int h_open64(const char* p, int flags, ...) { MODE_ARG(flags, mode) { int cf = OpenVirtualCmdline(p); if (cf >= 0) return cf; } Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open64(q, flags, mode)); }
+int h_openat(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) { int cf = OpenVirtualCmdline(p); if (cf >= 0) return cf; } Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat(fd, q, flags, mode)); }
+int h_openat64(int fd, const char* p, int flags, ...) { MODE_ARG(flags, mode) { int cf = OpenVirtualCmdline(p); if (cf >= 0) return cf; } Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat64(fd, q, flags, mode)); }
+int h_open_2(const char* p, int flags) { { int cf = OpenVirtualCmdline(p); if (cf >= 0) return cf; } Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_open_2(q, flags)); }
+int h_openat_2(int fd, const char* p, int flags) { { int cf = OpenVirtualCmdline(p); if (cf >= 0) return cf; } Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o_openat_2(fd, q, flags)); }
+int h___openat(int fd, const char* p, int flags, int mode) { { int cf = OpenVirtualCmdline(p); if (cf >= 0) return cf; } Redirected r; const char* q = r.Get(p); GuardBeforeOpen(q, flags); return GuardAfterOpen(q, flags, o___openat(fd, q, flags, mode)); }
 
 // close / fdsan: yazilan kod dosyalari kapanista salt-okunur yapilir (Java FileOutputStream android_fdsan_close_with_tag kullanir).
 int h_close(int fd) {
@@ -258,8 +298,8 @@ int h_chmod(const char* p, mode_t m) { Redirected r; return o_chmod(r.Get(p), m)
 int h_fchmodat(int fd, const char* p, mode_t m, int f) { Redirected r; return o_fchmodat(fd, r.Get(p), m, f); }
 int h_truncate(const char* p, off_t l) { Redirected r; return o_truncate(r.Get(p), l); }
 int h_truncate64(const char* p, off_t l) { Redirected r; return o_truncate64(r.Get(p), l); }
-void* h_fopen(const char* p, const char* m) { Redirected r; return o_fopen(r.Get(p), m); }
-void* h_fopen64(const char* p, const char* m) { Redirected r; return o_fopen64(r.Get(p), m); }
+void* h_fopen(const char* p, const char* m) { { int cf = OpenVirtualCmdline(p); if (cf >= 0) { FILE* f = fdopen(cf, "r"); if (f) return f; close(cf); } } Redirected r; return o_fopen(r.Get(p), m); }
+void* h_fopen64(const char* p, const char* m) { { int cf = OpenVirtualCmdline(p); if (cf >= 0) { FILE* f = fdopen(cf, "r"); if (f) return f; close(cf); } } Redirected r; return o_fopen64(r.Get(p), m); }
 int h_utimensat(int fd, const char* p, const void* t, int f) { Redirected r; return o_utimensat(fd, r.Get(p), t, f); }
 
 // readlink: sonuc sanal yol ise gercek yola geri cevrilir (uygulama kendi yolunu gorur).
@@ -303,6 +343,14 @@ void Add(const char* name, F& orig, void* replacement) {
 }
 
 }  // namespace
+
+void IoSetProcessName(const char* name) {
+    if (!name || !*name) { g_has_cmdline = false; return; }
+    strncpy(g_cmdline, name, sizeof g_cmdline - 1);
+    g_cmdline[sizeof g_cmdline - 1] = 0;
+    g_has_cmdline = true;
+}
+int IoOpenCmdlineForTest(const char* path) { return OpenVirtualCmdline(path); }
 
 void IoAddRule(const std::string& from, const std::string& to) { g_rules.Add(from, to); }
 void IoSeal() { g_rules.Seal(); }

@@ -98,6 +98,15 @@ object ActivityManagerHook {
                 if (last >= 0 && args[last] is Int && args.any { it is IntentFilter })
                     args[last] = ModernAndroid.fixReceiverFlags(args[last] as Int, exported = true)
             }
+            if (name == "getMyMemoryState" && VClient.isBound) {
+                val r = forward(method, args)
+                try {
+                    val guest = VClient.pkg
+                    (args.firstOrNull { it is android.app.ActivityManager.RunningAppProcessInfo } as? android.app.ActivityManager.RunningAppProcessInfo)
+                        ?.let { if (guest != null) { it.processName = VClient.appInfo?.processName ?: guest; it.pkgList = arrayOf(guest) } }
+                } catch (_: Throwable) {}
+                return r
+            }
             if (name == "getRunningAppProcesses" && VClient.isBound) {
                 val r = forward(method, args)
                 try {

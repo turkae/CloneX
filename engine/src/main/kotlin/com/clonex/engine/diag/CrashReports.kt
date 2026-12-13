@@ -174,6 +174,10 @@ object CrashReports {
             val sw = StringWriter(); t.printStackTrace(PrintWriter(sw))
             sb.appendLine(sw.toString().lines().take(120).joinToString("\n"))
         }
+        if (!mainProcess) {
+            val own = ownErrors()
+            if (own.isNotBlank()) { sb.appendLine(); sb.appendLine("Bu sürecin hata/uyarı günlükleri (uygulamanın kendi logları):"); sb.appendLine(own) }
+        }
         val log = logcatTail()
         if (log.isNotBlank()) { sb.appendLine(); sb.appendLine("Son günlük satırları:"); sb.appendLine(log) }
         return sb.toString()
@@ -195,6 +199,13 @@ object CrashReports {
         sb.appendLine()
         return sb.toString()
     }
+
+    private fun ownErrors(): String = try {
+        val p = ProcessBuilder("logcat", "-d", "-t", "1500", "--pid=${Process.myPid()}").redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readLines()
+        p.waitFor(2, TimeUnit.SECONDS); p.destroy()
+        out.filter { it.contains(" E ") || it.contains(" W ") }.takeLast(30).joinToString("\n") { it.take(240) }
+    } catch (_: Throwable) { "" }
 
     /** Ayni UID'li surecler birbirinin logcat satirlarini okuyabilir. */
     private fun logcatTail(): String = try {

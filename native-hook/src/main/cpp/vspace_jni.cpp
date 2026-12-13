@@ -55,6 +55,11 @@ jboolean NativeInstallCrashHandler(JNIEnv* env, jclass, jstring path, jstring pr
     return vspace::InstallCrashHandler(p.c_str(), n.c_str()) ? JNI_TRUE : JNI_FALSE;
 }
 
+void NativeSetProcessName(JNIEnv* env, jclass, jstring name) {
+    std::string n = ToStd(env, name);
+    vspace::IoSetProcessName(n.c_str());
+}
+
 jboolean NativeIsEnabled(JNIEnv*, jclass) { return vspace::IoEnabled() ? JNI_TRUE : JNI_FALSE; }
 
 const JNINativeMethod kMethods[] = {
@@ -63,6 +68,7 @@ const JNINativeMethod kMethods[] = {
     {"nativeRedirect", "(Ljava/lang/String;)Ljava/lang/String;", reinterpret_cast<void*>(NativeRedirect)},
     {"nativeStats", "()[J", reinterpret_cast<void*>(NativeStats)},
     {"nativeInstallCrashHandler", "(Ljava/lang/String;Ljava/lang/String;)Z", reinterpret_cast<void*>(NativeInstallCrashHandler)},
+    {"nativeSetProcessName", "(Ljava/lang/String;)V", reinterpret_cast<void*>(NativeSetProcessName)},
     {"nativeIsEnabled", "()Z", reinterpret_cast<void*>(NativeIsEnabled)},
 };
 

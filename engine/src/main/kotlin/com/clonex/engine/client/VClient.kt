@@ -95,6 +95,8 @@ object VClient {
             ai.nativeLibraryDir?.let { DexGuard.protectTree(File(it)) }
 
             NativeEngine.activate(RuleBuilder.build(paths, slot, pkg))
+            // /proc/self/cmdline da klonun surec adini gostersin (Java tarafi: AppBindData.processName asagida).
+            NativeEngine.setProcessName(ai.processName?.takeIf { it.isNotEmpty() } ?: pkg)
 
             settings = VirtualCore.settings(pkg, slot).let { s ->
                 if (s.spoofAndroidId && s.androidId.isBlank()) {
@@ -131,8 +133,14 @@ object VClient {
             }
             // Bu surec artik bu klona ait: hata olsa bile ana uygulama sureci "bagli" gorur (zaman asimi raporu yanlis tetiklenmesin).
             VirtualCore.processes.registerPid(VirtualCore.stubIndex, pkg, slot, Process.myPid())
+            if (ai.className.isNullOrEmpty()) compatNotes += "\nUYARI: ApplicationInfo.className boş (özel Application sınıfı bulunamadı)"
             val app = Refl.call(info, info.javaClass, "makeApplication", false, null) as Application
             application = app
+            CrashReports.appendStatus(listOf(
+                "Application sınıfı: ${app.javaClass.name} (manifest: ${ai.className ?: "yok"})",
+                "appComponentFactory: ${ai.appComponentFactory ?: "yok"} → LoadedApk'deki: ${Refl.get(info, info.javaClass, "mAppComponentFactory")?.javaClass?.name ?: "?"}",
+                "mInitialApplication: ${Refl.get(at, atc, "mInitialApplication")?.javaClass?.name ?: "?"}",
+            ))
             Refl.set(at, atc, "mInitialApplication", app)
 
             installProviders(at, app, vp.archiveInfo.providers, ai)
@@ -233,9 +241,16 @@ object VClient {
         // aksi halde ana surecte olmayan siniflar ClassNotFoundException verir.
         val mainProc = ai.processName?.takeIf { it.isNotEmpty() } ?: ai.packageName
         val skipped = ArrayList<String>()
+        val seen = HashSet<String>()
+        val published = try { Refl.get(at, ActivityThreadRef.clazz, "mLocalProvidersByName") as? Map<*, *> } catch (_: Throwable) { null }
         val list = raw.filter { p ->
-            val ok = p.multiprocess || p.processName.isNullOrEmpty() || p.processName == mainProc
+            var ok = p.multiprocess || p.processName.isNullOrEmpty() || p.processName == mainProc
             if (!ok) skipped.add("${p.name} (${p.processName})")
+            // Ayni sinif iki kez (veya zaten yayinlanmis) kurulmaz: "already published" uyarisi/cift ornek olusmasin.
+            if (ok && (!seen.add(p.name) || published?.containsKey(android.content.ComponentName(p.packageName, p.name)) == true)) {
+                ok = false
+                CrashReports.warn("Zaten yayınlanmış provider atlandı: ${p.name}")
+            }
             ok
         }.map { ProviderInfo(it).also { p -> p.applicationInfo = ai } }.sortedByDescending { it.initOrder }
         if (skipped.isNotEmpty()) {

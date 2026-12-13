@@ -121,19 +121,26 @@ class VPackageManager(
     fun receiverInfo(cn: ComponentName, slot: Int): ActivityInfo? = find(cn, slot, ComponentKind.RECEIVER)?.let { toActivityInfo(it.first, it.second, slot, true) }
     fun serviceInfo(cn: ComponentName, slot: Int): ServiceInfo? {
         val (vp, pc) = find(cn, slot, ComponentKind.SERVICE) ?: return null
-        val ai = applicationInfo(vp.packageName, slot) ?: return null
+        val ai = sharedAppInfo(vp.packageName, slot) ?: return null
         val raw = vp.archiveInfo.services?.firstOrNull { it.name == pc.name } ?: return null
         return ServiceInfo(raw).also { it.applicationInfo = ai }
     }
     fun providerInfo(cn: ComponentName, slot: Int): ProviderInfo? {
         val (vp, pc) = find(cn, slot, ComponentKind.PROVIDER) ?: return null
-        val ai = applicationInfo(vp.packageName, slot) ?: return null
+        val ai = sharedAppInfo(vp.packageName, slot) ?: return null
         val raw = vp.archiveInfo.providers?.firstOrNull { it.name == pc.name } ?: return null
         return ProviderInfo(raw).also { it.applicationInfo = ai }
     }
 
+    /** Klon bagliysa bind'daki AYNI ApplicationInfo ornegi (LoadedApk aramasi/overlay karsilastirmasi tutarli olsun). */
+    private fun sharedAppInfo(pkg: String, slot: Int): ApplicationInfo? {
+        val bound = com.clonex.engine.client.VClient.appInfo
+        return if (bound != null && com.clonex.engine.client.VClient.pkg == pkg && com.clonex.engine.client.VClient.slot == slot) bound
+        else applicationInfo(pkg, slot)
+    }
+
     private fun toActivityInfo(vp: VPackage, pc: ParsedComponent, slot: Int, receiver: Boolean): ActivityInfo? {
-        val ai = applicationInfo(vp.packageName, slot) ?: return null
+        val ai = sharedAppInfo(vp.packageName, slot) ?: return null
         val list = if (receiver) vp.archiveInfo.receivers else vp.archiveInfo.activities
         val raw = list?.firstOrNull { it.name == pc.name } ?: return null
         return ActivityInfo(raw).also { it.applicationInfo = ai }

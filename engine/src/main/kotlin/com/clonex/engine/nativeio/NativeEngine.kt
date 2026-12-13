@@ -47,6 +47,10 @@ object NativeEngine {
     fun installCrashHandler(logPath: String, processName: String): Boolean =
         load() && nativeInstallCrashHandler(logPath, processName)
 
+    /** /proc/self/cmdline okumalari [name] donsun (klonun gercek surec adi). */
+    fun setProcessName(name: String) { if (load()) nativeSetProcessName(name) }
+
+    @JvmStatic private external fun nativeSetProcessName(name: String)
     @JvmStatic private external fun nativeInstallCrashHandler(logPath: String, processName: String): Boolean
     @JvmStatic private external fun nativeInit(rules: Array<String>): Int
     @JvmStatic private external fun nativeEnable(): Int

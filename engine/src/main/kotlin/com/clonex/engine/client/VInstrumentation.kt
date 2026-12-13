@@ -56,7 +56,8 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
         val impl = ContextFixer.implOf(activity) ?: return
         val cur = Refl.get(impl, impl.javaClass, "mPackageInfo")
         if (cur != null && cur !== mine) {
-            Refl.set(impl, impl.javaClass, "mPackageInfo", mine)
+            val ok = Refl.set(impl, impl.javaClass, "mPackageInfo", mine)
+            if (!ok) com.clonex.engine.diag.CrashReports.warn("mPackageInfo değiştirilemedi (alan yazılamıyor)")
             com.clonex.engine.diag.CrashReports.warn("Etkinlik farklı LoadedApk ile oluşmuştu; bind'daki LoadedApk ile değiştirildi")
         }
     }
@@ -116,6 +117,8 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
                 info.appendLine("Etkinlik sınıf yükleyicisi klonunki mi: ${act.javaClass.classLoader === cl}")
                 val pi = Refl.get(act.baseContext, "mPackageInfo")
                 info.appendLine("Etkinliğin LoadedApk'si bind'dakiyle aynı mı: ${pi === VClient.loadedApk}")
+                info.appendLine("LoadedApk kimlikleri: etkinlik=${System.identityHashCode(pi)} bind=${System.identityHashCode(VClient.loadedApk)}")
+                info.appendLine("Etkinlik getApplication(): ${act.application?.javaClass?.name} · bind Application: ${VClient.application?.javaClass?.name} · aynı örnek: ${act.application === VClient.application}")
                 info.appendLine("Tema kaynağı: 0x${Integer.toHexString(act.applicationInfo?.theme ?: 0)} · intent: ${act.intent}")
             }
             info.appendLine("Klon sınıf yükleyicisi: ${cl.toString().take(500)}")
