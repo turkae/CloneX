@@ -85,7 +85,26 @@ object VClient {
     private fun bindOnMain(pkg: String, slot: Int): Boolean {
         if (application != null) return this.pkg == pkg && this.slot == slot
         val vpm = VirtualCore.vpm
-        if (!vpm.isInstalled(pkg, slot)) { CrashReports.record("Klon kurulu değil", null, "$pkg #$slot"); return false }
+        if (!vpm.isInstalled(pkg, slot)) {
+            // Kayit dosyasi (instances.tsv) bozulmus/eksik olabilir ama klonun dizini ve APK'si duruyorsa kaydi onar.
+            val dirOk = java.io.File(VirtualCore.paths.spaceDir(slot), pkg).isDirectory
+            val apkOk = VirtualCore.paths.baseApk(pkg).exists()
+            if (dirOk && apkOk && VirtualCore.store.add(com.clonex.engine.core.CloneInstance(pkg, slot))) {
+                CrashReports.warn("Klon kaydı onarıldı: $pkg #$slot (instances.tsv'de yoktu, dizin ve APK mevcuttu)")
+            }
+        }
+        if (!vpm.isInstalled(pkg, slot)) {
+            val f = VirtualCore.paths.instancesFile
+            CrashReports.record("Klon kurulu değil", null, buildString {
+                appendLine("$pkg #$slot")
+                appendLine("Kayıtlı klonlar: ${VirtualCore.store.all().joinToString { "${it.pkg}#${it.slot}" }.ifEmpty { "(yok)" }}")
+                appendLine("instances.tsv: ${if (f.exists()) "${f.length()} bayt, değişim ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(f.lastModified()))}" else "YOK"}")
+                appendLine("base.apk var mı: ${VirtualCore.paths.baseApk(pkg).exists()} · klon dizini var mı: ${java.io.File(VirtualCore.paths.spaceDir(slot), pkg).isDirectory}")
+                appendLine("Süreç tablosu: ${VirtualCore.processes.snapshot().filterNotNull().joinToString { "v${it.index}=${it.pkg}#${it.slot}(pid ${it.pid})" }.ifEmpty { "(boş)" }}")
+                append("Not: silinmiş bir klonun son görevinin (Son Uygulamalar) sistem tarafından yeniden başlatılması olabilir.")
+            })
+            return false
+        }
         val vp = vpm.getPackage(pkg)
         if (vp == null) { CrashReports.record("APK ayrıştırılamadı (getPackageArchiveInfo null)", null, "Dosya: ${VirtualCore.paths.baseApk(pkg)}"); return false }
         val ai = vpm.applicationInfo(pkg, slot)

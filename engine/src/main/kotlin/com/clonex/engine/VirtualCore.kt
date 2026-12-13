@@ -135,11 +135,18 @@ object VirtualCore {
 
     // ------------------------------------------------------------------ Surec yonetimi
 
+    /**
+     * Sanal surec canli mi? Surec adina (cmdline) BAKILMAZ: klon baglaninca /proc/<pid>/cmdline klonun paket adina
+     * cevrilir (Meta surec adi denetimi icin). Bunun yerine /proc/<pid> sahibi ayni UID ve surec zombi degil mi diye bakilir.
+     */
     fun isPidAlive(pid: Int): Boolean {
         if (pid <= 0) return false
         return try {
-            val name = File("/proc/$pid/cmdline").readText().substringBefore('\u0000')
-            name.startsWith("$hostPackage:v")
+            val st = android.system.Os.stat("/proc/$pid")
+            if (st.st_uid != hostUid) return false
+            val stat = File("/proc/$pid/stat").readText()
+            val state = stat.substringAfterLast(')').trim().firstOrNull()
+            state != null && state != 'Z' && state != 'X'
         } catch (_: Throwable) { false }
     }
 
