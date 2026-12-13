@@ -8,6 +8,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,9 +75,26 @@ fun HomeScreen(vm: MainViewModel, onAdd: () -> Unit) {
     var menu by remember { mutableStateOf<CloneEntity?>(null) }
     val running = live.running.map { it.pkg to it.slot }.toSet()
 
+    // Dokununca anında görsel geri bildirim: klon süreci açılana kadar (soğuk açılış birkaç sn sürebilir) kart "Açılıyor…" gösterir.
+    val launching = remember { mutableStateMapOf<String, Long>() }
+    val runningNow by rememberUpdatedState(running)
+    LaunchedEffect(launching.isNotEmpty()) {
+        while (launching.isNotEmpty()) {
+            kotlinx.coroutines.delay(300)
+            val now = System.currentTimeMillis()
+            launching.entries.toList().forEach { (k, t) ->
+                val up = runningNow.any { "${it.first}#${it.second}" == k }
+                if ((up && now - t > 1800) || now - t > 15_000) launching.remove(k)
+            }
+        }
+    }
+
     fun open(e: CloneEntity) {
-        if (e.locked) LockAuth.authenticate(activity, vm.prefs, "${Camouflage.label(e.name, e.camouflage)} kilitli", { vm.launch(activity, e) })
-        else vm.launch(activity, e)
+        val key = "${e.pkg}#${e.slot}"
+        if (key in launching) return
+        fun go() { launching[key] = System.currentTimeMillis(); vm.launch(activity, e) }
+        if (e.locked) LockAuth.authenticate(activity, vm.prefs, "${Camouflage.label(e.name, e.camouflage)} kilitli", { go() })
+        else go()
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -88,16 +113,23 @@ fun HomeScreen(vm: MainViewModel, onAdd: () -> Unit) {
         ) {
             items(clones, key = { "${it.pkg}#${it.slot}" }) { e ->
                 val isRunning = (e.pkg to e.slot) in running
+                val isLaunching = "${e.pkg}#${e.slot}" in launching
+                val src = remember { MutableInteractionSource() }
                 Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Card)
-                        .combinedClickable(onClick = { open(e) }, onLongClick = { menu = e }).padding(vertical = 14.dp, horizontal = 6.dp),
+                    Modifier.fillMaxWidth().pressScale(src).clip(RoundedCornerShape(18.dp)).background(C.Card)
+                        .combinedClickable(interactionSource = src, indication = LocalIndication.current, onClick = { open(e) }, onLongClick = { menu = e })
+                        .padding(vertical = 14.dp, horizontal = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Box { CloneIcon(e)
+                    Box(contentAlignment = Alignment.Center) {
+                        val a by animateFloatAsState(if (isLaunching) 0.45f else 1f, label = "launchAlpha")
+                        Box(Modifier.graphicsLayer { alpha = a }) { CloneIcon(e) }
+                        if (isLaunching) CircularProgressIndicator(Modifier.size(30.dp), color = C.Emerald, strokeWidth = 3.dp)
                         if (e.locked) Icon(Icons.Default.Lock, null, tint = C.Cyan, modifier = Modifier.align(Alignment.BottomEnd).size(16.dp).background(C.Bg, RoundedCornerShape(50)).padding(2.dp))
                     }
                     OneLine(Camouflage.label(e.name, e.camouflage), color = C.Text, size = 13, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp))
-                    if (isRunning) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { Dot(C.Emerald); OneLine("Çalışıyor", color = C.Emerald, size = 11) }
+                    if (isLaunching) OneLine("Açılıyor…", color = C.Cyan, size = 11)
+                    else if (isRunning) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) { Dot(C.Emerald); OneLine("Çalışıyor", color = C.Emerald, size = 11) }
                     else OneLine("Hazır", color = C.Muted, size = 11)
                 }
             }

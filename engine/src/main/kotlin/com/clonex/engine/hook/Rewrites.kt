@@ -24,6 +24,8 @@ object Rewrites {
         if (!VClient.isActive || IntentRewriter.isStubIntent(intent)) return null
         val slot = VClient.slot
         val info = VirtualCore.vpm.resolveService(intent, slot) ?: return null
+        // Başka bir klonun servisi: o klon çalışmıyorsa kendiliğinden başlatma.
+        if (info.packageName != VClient.pkg && !VirtualCore.isRunning(info.packageName, slot)) return null
         val real = Intent(intent).setComponent(ComponentName(info.packageName, info.name))
         val idx = VirtualCore.ensureProcess(info.packageName, slot)
         return IntentRewriter.toStubService(host, real, info, slot, idx, cmd)
@@ -34,6 +36,7 @@ object Rewrites {
         if (!VClient.isActive || IntentRewriter.isStubIntent(intent) || intent.component == null) return null
         val slot = VClient.slot
         val info = VirtualCore.vpm.receiverInfo(intent.component!!, slot) ?: return null
+        if (info.packageName != VClient.pkg && !VirtualCore.isRunning(info.packageName, slot)) return null
         val real = Intent(intent)
         val idx = VirtualCore.ensureProcess(info.packageName, slot)
         return IntentRewriter.toStubReceiver(host, real, info, slot, idx)

@@ -193,6 +193,8 @@ object ActivityManagerHook {
             val vpm = VirtualCore.vpm
             val owner = if (authority != null) vpm.resolveProvider(authority, VClient.slot) else null
             if (nameIdx != null && owner != null && owner.packageName != VClient.pkg) {
+                // Başka bir klonun sağlayıcısı: o klon çalışmıyorsa SESSİZCE başlatma (klonlar yalnızca kullanıcı açınca çalışır).
+                if (!VirtualCore.isRunning(owner.packageName, VClient.slot)) return null
                 val idx = VirtualCore.ensureProcess(owner.packageName, VClient.slot)
                 val stubAuthority = StubNames.providerAuthority(VirtualCore.hostPackage, idx)
                 args[nameIdx] = stubAuthority

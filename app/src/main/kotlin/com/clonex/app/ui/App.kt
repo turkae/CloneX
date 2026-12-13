@@ -1,6 +1,8 @@
 package com.clonex.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,11 +60,13 @@ fun CloneXApp(vm: MainViewModel) {
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
-                when (tab) {
-                    0 -> HomeScreen(vm) { tab = 1 }
-                    1 -> AddScreen(vm) { tab = 0 }
-                    2 -> TasksScreen(vm)
-                    else -> SettingsScreen(vm, onLockChanged = {}, onOpenReports = { showReports = true })
+                Crossfade(tab, animationSpec = tween(180), label = "tab") { t ->
+                    when (t) {
+                        0 -> HomeScreen(vm) { tab = 1 }
+                        1 -> AddScreen(vm) { tab = 0 }
+                        2 -> TasksScreen(vm)
+                        else -> SettingsScreen(vm, onLockChanged = {}, onOpenReports = { showReports = true })
+                    }
                 }
             }
             NavigationBar(containerColor = C.Card) {
