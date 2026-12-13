@@ -46,6 +46,12 @@ object VClient {
     @Volatile var compatNotes: String = ""; private set
 
     val isBound: Boolean get() = application != null
+
+    /**
+     * Klon baglama BASLADI mi (pkg/appInfo atandi)? isBound'dan farki: Application.<init>/attachBaseContext sirasinda
+     * da true'dur. Surec adi / paket kimligi sahteciligi tam o anlarda (Meta'nin "ana surec miyim?" denetimi) gerekir.
+     */
+    val isActive: Boolean get() = pkg != null && appInfo != null
     val classLoader: ClassLoader? get() = (loadedApk?.let { Refl.call(it, "getClassLoader") }) as? ClassLoader
 
     /** Bu surec verilen klona bagli mi (ya da bagli degilse baglanir)? Baska bir klona bagliysa false. */
@@ -85,6 +91,8 @@ object VClient {
         val ai = vpm.applicationInfo(pkg, slot)
         if (ai == null) { CrashReports.record("ApplicationInfo üretilemedi", null, "$pkg #$slot"); return false }
         // Erken ata: bind sirasindaki sistem cagrilari (hostify) bu degerleri kullanir.
+        // Klonun surec adi her zaman gercek paket adi (ana surec); stub sureci adi (com.clonex.app:vN) sizmasin.
+        ai.processName = pkg
         this.pkg = pkg; this.slot = slot; this.appInfo = ai
         try {
             val paths = VirtualCore.paths
@@ -96,7 +104,7 @@ object VClient {
 
             NativeEngine.activate(RuleBuilder.build(paths, slot, pkg))
             // /proc/self/cmdline da klonun surec adini gostersin (Java tarafi: AppBindData.processName asagida).
-            NativeEngine.setProcessName(ai.processName?.takeIf { it.isNotEmpty() } ?: pkg)
+            NativeEngine.setProcessName(pkg)
 
             settings = VirtualCore.settings(pkg, slot).let { s ->
                 if (s.spoofAndroidId && s.androidId.isBlank()) {
@@ -114,12 +122,14 @@ object VClient {
             // Cok surecli uygulamalar (Meta/Instagram, Firebase, WebView) "ana surec miyim?" ve dex/AppComponentFactory
             // kararlarini buna gore verir; klon gercek paket adiyla calismis gibi gorunmeli. ClassLoader olusmadan ONCE ata.
             Refl.get(at, atc, "mBoundApplication")?.let { bound ->
-                val pn = ai.processName?.takeIf { it.isNotEmpty() } ?: pkg
-                if (!Refl.set(bound, bound.javaClass, "processName", pn)) compatNotes += "\nAppBindData.processName ayarlanamadı"
+                val bc = bound.javaClass
+                if (!Refl.set(bound, bc, "processName", pkg)) compatNotes += "\nAppBindData.processName ayarlanamadı"
+                Refl.set(bound, bc, "appInfo", ai)
             }
             val info = Refl.call(at, atc, "getPackageInfoNoCheck", ai, ActivityThreadRef.compatDefault)
                 ?: throw IllegalStateException("LoadedApk olusturulamadi")
             loadedApk = info
+            (Refl.get(info, info.javaClass, "mApplicationInfo") as? ApplicationInfo)?.processName = pkg
             registerLoadedApk(at, atc, pkg, info)
             val notes = ArrayList(LoadedApkCompat.align(info, ai))
             LoadedApkCompat.warmResources(info)?.let { notes.add(it) }
@@ -139,6 +149,7 @@ object VClient {
             CrashReports.appendStatus(listOf(
                 "Application sınıfı: ${app.javaClass.name} (manifest: ${ai.className ?: "yok"})",
                 "appComponentFactory: ${ai.appComponentFactory ?: "yok"} → LoadedApk'deki: ${Refl.get(info, info.javaClass, "mAppComponentFactory")?.javaClass?.name ?: "?"}",
+                "Süreç adı (Java): ${Application.getProcessName()} · Process.myProcessName: ${Process.myProcessName()} · stub: ${VirtualCore.processName}",
                 "mInitialApplication: ${Refl.get(at, atc, "mInitialApplication")?.javaClass?.name ?: "?"}",
             ))
             Refl.set(at, atc, "mInitialApplication", app)

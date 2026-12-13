@@ -21,6 +21,10 @@ int main(){
   int cf2=uo("/proc/self/cmdline"); char cb2[64]={0}; ssize_t cn2= cf2>=0? read(cf2,cb2,63):-1;
   printf("cmdline=%s (%zd) via-hook=%s (%zd)\n", cb, cn, cb2, cn2);
   if (cn!=22 || strcmp(cb,"com.instagram.android")!=0 || cn2!=22 || strcmp(cb2,"com.instagram.android")!=0) return 2;
+  char pp[64]; snprintf(pp,sizeof pp,"/proc/%d/cmdline",(int)getpid());
+  int cf3=uo(pp); char cb3[64]={0}; ssize_t cn3= cf3>=0? read(cf3,cb3,63):-1;
+  printf("pid-cmdline=%s (%zd)\n", cb3, cn3);
+  if (cn3!=22 || strcmp(cb3,"com.instagram.android")!=0) return 4;
   vspace::IoSetProcessName("");
   if (vspace::IoOpenCmdlineForTest("/proc/self/cmdline")!=-1) return 3;
   long long s[3]; vspace::IoStats(s); printf("redirects=%lld\n", s[0]);

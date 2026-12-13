@@ -12,7 +12,7 @@ object Rewrites {
     private val host get() = VirtualCore.hostPackage
 
     fun activity(intent: Intent): Intent? {
-        if (!VClient.isBound || IntentRewriter.isStubIntent(intent)) return null
+        if (!VClient.isActive || IntentRewriter.isStubIntent(intent)) return null
         val slot = VClient.slot
         val info = VirtualCore.vpm.resolveActivity(intent, slot) ?: return null
         val real = Intent(intent).setComponent(ComponentName(info.packageName, info.name))
@@ -21,7 +21,7 @@ object Rewrites {
     }
 
     fun service(intent: Intent, cmd: String): Intent? {
-        if (!VClient.isBound || IntentRewriter.isStubIntent(intent)) return null
+        if (!VClient.isActive || IntentRewriter.isStubIntent(intent)) return null
         val slot = VClient.slot
         val info = VirtualCore.vpm.resolveService(intent, slot) ?: return null
         val real = Intent(intent).setComponent(ComponentName(info.packageName, info.name))
@@ -31,7 +31,7 @@ object Rewrites {
 
     /** Yalnizca acik (explicit) receiver hedefleri stub'a cevrilir. */
     fun receiver(intent: Intent): Intent? {
-        if (!VClient.isBound || IntentRewriter.isStubIntent(intent) || intent.component == null) return null
+        if (!VClient.isActive || IntentRewriter.isStubIntent(intent) || intent.component == null) return null
         val slot = VClient.slot
         val info = VirtualCore.vpm.receiverInfo(intent.component!!, slot) ?: return null
         val real = Intent(intent)
@@ -44,7 +44,7 @@ object Rewrites {
      * eslesen manifest receiver'lari stub uzerinden ek olarak tetiklenir.
      */
     fun implicitBroadcastExtras(intent: Intent): List<Intent> {
-        if (!VClient.isBound || IntentRewriter.isStubIntent(intent) || intent.component != null) return emptyList()
+        if (!VClient.isActive || IntentRewriter.isStubIntent(intent) || intent.component != null) return emptyList()
         val slot = VClient.slot
         val out = ArrayList<Intent>()
         for (info in VirtualCore.vpm.queryReceivers(intent, slot)) {

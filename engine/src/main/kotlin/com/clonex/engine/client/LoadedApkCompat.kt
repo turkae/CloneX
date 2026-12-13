@@ -9,6 +9,23 @@ import com.clonex.engine.reflect.Refl
  * Hicbir alan eksikligi sureci dusurmez; sonuc, tanilama raporuna yazilacak notlar olarak doner.
  */
 object LoadedApkCompat {
+    private val loadedApkClass: Class<*>? by lazy { Refl.clazz("android.app.LoadedApk") }
+
+    /** ContextImpl'in LoadedApk'si: ad (mPackageInfo) bulunamazsa TIPE gore (surumler arasi alan adi degisebilir). */
+    fun packageInfoField(impl: Any): java.lang.reflect.Field? {
+        val c = impl.javaClass
+        Refl.field(c, "mPackageInfo")?.let { return it }
+        return loadedApkClass?.let { Refl.fieldByType(c, it) }
+    }
+
+    fun packageInfoOf(impl: Any): Any? = try { packageInfoField(impl)?.get(impl) } catch (_: Throwable) { null }
+
+    /** ActivityClientRecord.packageInfo (ad veya tip ile). */
+    fun recordPackageField(r: Any): java.lang.reflect.Field? {
+        Refl.field(r.javaClass, "packageInfo")?.let { return it }
+        return loadedApkClass?.let { Refl.fieldByType(r.javaClass, it) }
+    }
+
     fun align(info: Any, ai: ApplicationInfo): List<String> {
         val notes = ArrayList<String>()
         val c = info.javaClass

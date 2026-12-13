@@ -105,7 +105,7 @@ object ContentProviderHook {
 
         private fun spoofSettings(args: Array<Any?>): Bundle? {
             val s = VClient.settings
-            if (!VClient.isBound || !s.spoofAndroidId || s.androidId.isBlank()) return null
+            if (!VClient.isActive || !s.spoofAndroidId || s.androidId.isBlank()) return null
             val m = args.indexOfFirst { it == "GET_secure" }
             if (m < 0 || args.getOrNull(m + 1) != "android_id") return null
             return Bundle().apply { putString("value", s.androidId) }

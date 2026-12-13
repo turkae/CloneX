@@ -44,11 +44,11 @@ object PackageManagerHook {
         private val vpm get() = VirtualCore.vpm
         private val slot get() = VClient.slot
 
-        private fun isVirtual(pkg: String?): Boolean = pkg != null && VClient.isBound && vpm.isInstalled(pkg, slot)
+        private fun isVirtual(pkg: String?): Boolean = pkg != null && VClient.isActive && vpm.isInstalled(pkg, slot)
         private fun flagsOf(args: Array<Any?>, i: Int) = (args.getOrNull(i) as? Number)?.toInt() ?: 0
 
         override fun intercept(method: Method, args: Array<Any?>): Any? {
-            if (!VClient.isBound) { return forward(method, args) }
+            if (!VClient.isActive) { return forward(method, args) }
             val n = method.name
             try {
                 when (n) {

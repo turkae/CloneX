@@ -51,7 +51,7 @@ object ActivityManagerHook {
     private class AmsHandler(target: Any) : HookHandler(target) {
         override fun intercept(method: Method, args: Array<Any?>): Any? {
             val name = method.name
-            if (VClient.isBound) {
+            if (VClient.isActive) {
                 when {
                     name in ACTIVITY_METHODS -> {
                         rewriteFirstIntent(args) { Rewrites.activity(it) }
@@ -98,7 +98,7 @@ object ActivityManagerHook {
                 if (last >= 0 && args[last] is Int && args.any { it is IntentFilter })
                     args[last] = ModernAndroid.fixReceiverFlags(args[last] as Int, exported = true)
             }
-            if (name == "getMyMemoryState" && VClient.isBound) {
+            if (name == "getMyMemoryState" && VClient.isActive) {
                 val r = forward(method, args)
                 try {
                     val guest = VClient.pkg
@@ -107,7 +107,7 @@ object ActivityManagerHook {
                 } catch (_: Throwable) {}
                 return r
             }
-            if (name == "getRunningAppProcesses" && VClient.isBound) {
+            if (name == "getRunningAppProcesses" && VClient.isActive) {
                 val r = forward(method, args)
                 try {
                     val me = android.os.Process.myPid()

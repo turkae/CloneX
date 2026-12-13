@@ -112,7 +112,7 @@ object SystemServiceHooks {
      */
     private class JobHandler(target: Any) : HookHandler(target) {
         override fun intercept(method: Method, args: Array<Any?>): Any? {
-            if (VClient.isBound) {
+            if (VClient.isActive) {
                 val job = args.firstOrNull { it != null && it.javaClass.name == "android.app.job.JobInfo" }
                 if (job != null && (method.name == "schedule" || method.name == "enqueue" || method.name == "scheduleAsPackage")) rewriteJob(job)
                 if (method.name == "cancel") {
