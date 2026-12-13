@@ -13,6 +13,20 @@ import com.clonex.engine.reflect.Refl
  * Klonun kendi gordugu getPackageName() DEGISMEZ (LoadedApk.mPackageName klon paketidir).
  */
 object ContextFixer {
+    /**
+     * Klonun AutofillManager'ini devre disi birakir (mService = null => hasAutofillFeature() false).
+     * Sistemdeki autofill servisi klonun etkinlik bilesenini tanimaz; AutofillManager.startSessionLocked ana is parcacigini
+     * SyncResultReceiver ile 5 sn'ye kadar bloke edip her metin alani odaginda ANR uretir. Klonda autofill zaten calisamaz.
+     */
+    fun disableAutofill(ctx: Context?) {
+        try {
+            val c = ctx ?: return
+            val am = c.getSystemService(android.view.autofill.AutofillManager::class.java) ?: return
+            val f = Refl.field(android.view.autofill.AutofillManager::class.java, "mService") ?: return
+            if (f.get(am) != null) f.set(am, null)
+        } catch (_: Throwable) {}
+    }
+
     fun implOf(ctx: Context?): Context? {
         var c: Context? = ctx
         var guard = 0

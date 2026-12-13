@@ -81,6 +81,7 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)
+        ContextFixer.disableAutofill(activity)
         base.callActivityOnCreate(activity, icicle)
         anyActivityCreated = true
     }
@@ -88,6 +89,7 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?, persistentState: PersistableBundle?) {
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)
+        ContextFixer.disableAutofill(activity)
         base.callActivityOnCreate(activity, icicle, persistentState)
         anyActivityCreated = true
     }
