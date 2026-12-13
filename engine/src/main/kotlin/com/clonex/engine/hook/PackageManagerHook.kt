@@ -114,12 +114,12 @@ object PackageManagerHook {
                 val l = sliceToList(real)
                 val host = VirtualCore.hostPackage
                 val kept = l.filterNot { o -> (o as? ResolveInfo)?.let { r -> (r.activityInfo?.packageName ?: r.serviceInfo?.packageName ?: r.providerInfo?.packageName) == host } == true }
-                if (kept.size != l.size) real = newSlice(ArrayList<Any?>(kept)) ?: real
+                if (kept.size != l.size) real = newSlice(ArrayList<Any?>(kept), method.returnType) ?: real
             }
             if (mine.isEmpty()) return real
             val list = ArrayList<Any?>(mine)
             if (real != null) list.addAll(sliceToList(real))
-            return newSlice(list) ?: real
+            return newSlice(list, method.returnType) ?: real
         }
 
         private fun installed(method: Method, args: Array<Any?>, packages: Boolean): Any? {
@@ -137,15 +137,41 @@ object PackageManagerHook {
             for (p in mine) {
                 if (packages) vpm.packageInfo(p, slot, flags)?.let(out::add) else vpm.applicationInfo(p, slot)?.let(out::add)
             }
-            return newSlice(out) ?: real
+            return newSlice(out, method.returnType) ?: real
         }
 
         private fun sliceToList(slice: Any): List<Any?> = try {
             @Suppress("UNCHECKED_CAST") (Refl.call(slice, "getList") as List<Any?>)
-        } catch (_: Throwable) { emptyList() }
+        } catch (_: Throwable) {
+            // Android 17: PackageInfoList / ApplicationInfoList gibi yeni sarmalayicilar.
+            try {
+                val m = slice.javaClass.methods.firstOrNull { it.parameterCount == 0 && List::class.java.isAssignableFrom(it.returnType) }
+                @Suppress("UNCHECKED_CAST") ((m?.invoke(slice) as? List<Any?>) ?: emptyList())
+            } catch (_: Throwable) { emptyList() }
+        }
 
-        private fun newSlice(list: List<Any?>): Any? = try {
-            Refl.newInstance(Class.forName("android.content.pm.ParceledListSlice"), list)
-        } catch (t: Throwable) { Log.w(TAG, "ParceledListSlice", t); null }
+        /** Yeni liste, [type] (yontemin donus tipi) ile ayni sarmalayici turunde; olusturulamazsa null. */
+        private fun newSlice(list: List<Any?>, type: Class<*>? = null): Any? {
+            val t = type?.takeIf { !it.isInterface && it != Any::class.java && !List::class.java.isAssignableFrom(it) }
+                ?: Class.forName("android.content.pm.ParceledListSlice")
+            try {
+                return Refl.newInstance(t, list)
+            } catch (_: Throwable) {}
+            try {
+                for (c in t.declaredConstructors) {
+                    if (c.parameterCount == 1 && c.parameterTypes[0].isAssignableFrom(ArrayList::class.java)) {
+                        c.isAccessible = true; return c.newInstance(ArrayList(list))
+                    }
+                }
+                for (m in t.declaredMethods) {
+                    if (java.lang.reflect.Modifier.isStatic(m.modifiers) && m.parameterCount == 1 && m.returnType == t &&
+                        m.parameterTypes[0].isAssignableFrom(ArrayList::class.java)) {
+                        m.isAccessible = true; return m.invoke(null, ArrayList(list))
+                    }
+                }
+            } catch (_: Throwable) {}
+            Log.w(TAG, "liste sarmalayici olusturulamadi: ${t.name}")
+            return null
+        }
     }
 }

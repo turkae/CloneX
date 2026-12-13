@@ -10,6 +10,7 @@ import android.util.Log
 import com.clonex.engine.VirtualCore
 import com.clonex.engine.client.VClient
 import com.clonex.engine.core.CloneSettings
+import com.clonex.engine.diag.CrashReports
 import com.clonex.engine.reflect.Refl
 import com.clonex.engine.stub.StubNames
 import java.lang.reflect.Method
@@ -34,6 +35,7 @@ object SystemServiceHooks {
         hook("role", "android.app.role.IRoleManager", ::DefaultHandler)
         hook("credential", "android.credentials.ICredentialManager", ::CredentialHandler)
         hook("appops", "com.android.internal.app.IAppOpsService", ::DefaultHandler)
+        hook("appwidget", "com.android.internal.appwidget.IAppWidgetService", ::AppWidgetHandler)
         hook("locale", "android.app.ILocaleManager", ::LocaleHandler)
         hook("jobscheduler", "android.app.job.IJobScheduler", ::JobHandler)
     }
@@ -43,6 +45,25 @@ object SystemServiceHooks {
     } catch (t: Throwable) { Log.e(TAG, "$name", t); null }
 
     private class DefaultHandler(target: Any) : HookHandler(target)
+
+    /** Widget servisi: klon paketi ana UID'ye ait degil; sorgular guvenli bos sonucla biter (klonun yakalanmayan hatasi olmasin). */
+    private class AppWidgetHandler(target: Any) : HookHandler(target) {
+        override fun intercept(method: Method, args: Array<Any?>): Any? {
+            if (!VClient.isActive) return forward(method, args)
+            return try { forward(method, args) } catch (e: SecurityException) {
+                CrashReports.warn("AppWidget ${method.name}: ${e.message}")
+                val r = method.returnType
+                when {
+                    r == IntArray::class.java -> IntArray(0)
+                    r == java.lang.Boolean.TYPE -> false
+                    r == Integer.TYPE -> 0
+                    r == java.lang.Long.TYPE -> 0L
+                    List::class.java.isAssignableFrom(r) -> ArrayList<Any?>()
+                    else -> null
+                }
+            }
+        }
+    }
 
     /** Uygulama dili: klon icin yerel saklanir (ana uygulamanin dilini degistirmez). */
     private class LocaleHandler(target: Any) : HookHandler(target) {
