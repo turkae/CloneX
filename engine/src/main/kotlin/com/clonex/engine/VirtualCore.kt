@@ -209,6 +209,29 @@ object VirtualCore {
     }
 
     /**
+     * Süreç tablosu girdisi kaybolmuş/bayatlamışsa: aynı UID'de, cmdline'ı klon paket adına çevrilmiş canlı süreci bulur
+     * (başka bir girdiye ait olmayan). Bulursa girdiyi onarır.
+     */
+    private fun healProcessEntry(pkg: String, slot: Int, idx: Int): Int {
+        try {
+            val taken = processes.snapshot().filterNotNull().filter { it.index != idx }.map { it.pid }.toSet()
+            for (d in File("/proc").listFiles().orEmpty()) {
+                val pid = d.name.toIntOrNull() ?: continue
+                if (pid in taken || pid == Process.myPid()) continue
+                try {
+                    if (android.system.Os.stat("/proc/$pid").st_uid != hostUid) continue
+                    val cmd = File("/proc/$pid/cmdline").readText().substringBefore('\u0000')
+                    if (cmd == pkg && isPidAlive(pid)) {
+                        processes.registerPid(idx, pkg, slot, pid)
+                        return pid
+                    }
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
+        return 0
+    }
+
+    /**
      * Ana süreç gözcüsü: (1) :vN klona bağlanıp pid kaydedene kadar bekler (25 sn aşılırsa zaman aşımı raporu),
      * (2) süreç başladıktan sonraki 5 sn içinde ölürse çökme raporu üretir (Java/native kayıt + sistem çıkış bilgisi).
      */
@@ -221,6 +244,10 @@ object VirtualCore {
                 while (System.currentTimeMillis() - t0 < 25_000) {
                     val e = processes.lookup(pkg, slot)
                     if (e != null && e.pid > 0 && File("/proc/${e.pid}").exists()) { pid = e.pid; seenAt = System.currentTimeMillis(); break }
+                    if (System.currentTimeMillis() - t0 > 3_000) {
+                        val h = healProcessEntry(pkg, slot, idx)
+                        if (h > 0) { pid = h; seenAt = System.currentTimeMillis(); break }
+                    }
                     Thread.sleep(100)
                 }
                 if (pid == 0) {

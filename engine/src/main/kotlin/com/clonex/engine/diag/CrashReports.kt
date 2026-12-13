@@ -267,6 +267,14 @@ object CrashReports {
             .distinctBy { it.substringAfter(": ", it).take(100) }.takeLast(30).joinToString("\n") { it.take(240) }
     } catch (_: Throwable) { "" }
 
+    /** Aynı UID'li süreçlerin logcat çıktısından, [keys] içeren son [n] satır. */
+    fun logcatMatching(keys: List<String>, n: Int = 40): String = try {
+        val p = ProcessBuilder("logcat", "-d", "-t", "3000").redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readLines()
+        p.waitFor(2, TimeUnit.SECONDS); p.destroy()
+        out.filter { l -> keys.any { l.contains(it) } }.takeLast(n).joinToString("\n")
+    } catch (_: Throwable) { "" }
+
     /** Ayni UID'li surecler birbirinin logcat satirlarini okuyabilir. */
     private fun logcatTail(): String = try {
         val p = ProcessBuilder("logcat", "-d", "-t", "600").redirectErrorStream(true).start()
