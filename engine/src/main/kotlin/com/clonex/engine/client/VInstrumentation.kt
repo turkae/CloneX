@@ -78,29 +78,7 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
         } catch (_: Throwable) {}
     }
 
-    @Volatile private var langReported = false
-    /** Instagram "dil paketi bekleme" ekranı açıldıysa tanı raporu (dil durumu + ilgili günlükler). */
-    private fun diagLanguageScreen(activity: Activity) {
-        if (langReported || !activity.javaClass.name.contains("WaitingForStrings")) return
-        langReported = true
-        Thread {
-            try {
-                Thread.sleep(4000)
-                val cfg = activity.resources.configuration
-                val extra = buildString {
-                    appendLine("Dil bekleme ekranı: ${activity.javaClass.name}")
-                    appendLine("Etkinlik yapılandırma dili: ${cfg.locales.toLanguageTags()} · Locale.getDefault: ${java.util.Locale.getDefault().toLanguageTag()}")
-                    appendLine("Kayıtlı klon dili: ${com.clonex.engine.hook.GuestLocale.load()?.toLanguageTags() ?: "yok"}")
-                    appendLine("Splitler: ${activity.applicationInfo.splitSourceDirs?.joinToString { it.substringAfterLast('/') }}")
-                    appendLine(com.clonex.engine.diag.CrashReports.logcatMatching(listOf("FrscLanguage", "WaitingForStrings", "i18n", "Locale", "locale", "Language"), 40))
-                }
-                com.clonex.engine.diag.CrashReports.record("Instagram dil paketi bekleme ekranı açıldı", null, extra)
-            } catch (_: Throwable) {}
-        }.start()
-    }
-
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
-        diagLanguageScreen(activity)
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)
         ContextFixer.disableAutofill(activity); com.clonex.engine.hook.GuestLocale.apply()
