@@ -237,7 +237,9 @@ object CrashReports {
         val p = ProcessBuilder("logcat", "-d", "-t", "1500", "--pid=${Process.myPid()}").redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readLines()
         p.waitFor(2, TimeUnit.SECONDS); p.destroy()
-        out.filter { it.contains(" E ") || it.contains(" W ") }.takeLast(30).joinToString("\n") { it.take(240) }
+        val stackLine = Regex("""^\s*(at |\.\.\. \d+ more|Suppressed:|Caused by:)""")
+        out.filter { (it.contains(" E ") || it.contains(" W ")) && !stackLine.containsMatchIn(it.substringAfter(": ", it)) }
+            .distinctBy { it.substringAfter(": ", it).take(100) }.takeLast(30).joinToString("\n") { it.take(240) }
     } catch (_: Throwable) { "" }
 
     /** Ayni UID'li surecler birbirinin logcat satirlarini okuyabilir. */
@@ -246,7 +248,7 @@ object CrashReports {
         val out = p.inputStream.bufferedReader().readLines()
         p.waitFor(2, TimeUnit.SECONDS); p.destroy()
         val keys = listOf("VClient", "ATHook", "AmsHook", "PmHook", "HookInstaller", "VService", "SvcHooks", "AndroidRuntime", "VSpace", "ActivityThread", "ActivityTaskManager")
-        out.filter { l -> keys.any { l.contains(it) } && (l.contains(" E ") || l.contains(" W ") || l.contains(" I ")) }.takeLast(40).joinToString("\n")
+        out.filter { l -> keys.any { l.contains(it) } && (l.contains(" E ") || l.contains(" W ") || l.contains(" I ")) && !l.substringAfter(": ", l).trimStart().startsWith("at ") }.takeLast(40).joinToString("\n")
     } catch (_: Throwable) { "" }
 
     private class ReportingHandler(val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {

@@ -27,6 +27,7 @@ object SystemServiceHooks {
         hook("clipboard", "android.content.IClipboard", ::DefaultHandler)
         hook("alarm", "android.app.IAlarmManager", ::DefaultHandler)
         hook("account", "android.accounts.IAccountManager", ::DefaultHandler)
+        hook("credential", "android.credentials.ICredentialManager", ::CredentialHandler)
         hook("appops", "com.android.internal.app.IAppOpsService", ::DefaultHandler)
         hook("jobscheduler", "android.app.job.IJobScheduler", ::JobHandler)
     }
@@ -36,6 +37,58 @@ object SystemServiceHooks {
     } catch (t: Throwable) { Log.e(TAG, "$name", t); null }
 
     private class DefaultHandler(target: Any) : HookHandler(target)
+
+    // ---------------------------------------------------------------- Credential Manager
+    /**
+     * Android 14+ CredentialManager: istekte izinli saglayici listesi (allowedProviders) veya origin varsa sistem
+     * CREDENTIAL_MANAGER_SET_ALLOWED_PROVIDERS / SET_ORIGIN (imza izni) ister; sıradan uygulamalarda bu alanlar bos olmali.
+     * Klonda bu alanlari temizler; yine de yetki hatasi gelirse uygulamaya cokme yerine "kimlik bilgisi yok" hatasi doner.
+     */
+    private class CredentialHandler(target: Any) : HookHandler(target) {
+        override fun intercept(method: Method, args: Array<Any?>): Any? {
+            if (!VClient.isActive || !method.name.startsWith("execute")) return super.intercept(method, args)
+            args.forEach { a -> if (a != null) sanitize(a) }
+            return try {
+                super.intercept(method, args)
+            } catch (t: Throwable) {
+                if (!isPermissionFailure(t)) throw t
+                com.clonex.engine.diag.CrashReports.warn("CredentialManager ${method.name}: yetki hatası, uygulamaya 'kimlik bilgisi yok' döndürüldü (${t.message?.take(120)})")
+                deliverError(method, args, t.message ?: "yetki yok")
+                null
+            }
+        }
+
+        private fun isPermissionFailure(t: Throwable): Boolean {
+            var c: Throwable? = t; var n = 0
+            while (c != null && n++ < 8) {
+                if (c is SecurityException || (c.message?.contains("does not have android.permission") == true)) return true
+                c = c.cause
+            }
+            return false
+        }
+
+        private fun sanitize(req: Any) {
+            val n = req.javaClass.name
+            if (n != "android.credentials.GetCredentialRequest" && n != "android.credentials.CreateCredentialRequest") return
+            try {
+                com.clonex.engine.reflect.Refl.set(req, req.javaClass, "mOrigin", null)
+                val opts = com.clonex.engine.reflect.Refl.get(req, req.javaClass, "mCredentialOptions") as? List<*>
+                opts?.forEach { o ->
+                    if (o != null) com.clonex.engine.reflect.Refl.set(o, o.javaClass, "mAllowedProviders", android.util.ArraySet<android.content.ComponentName>())
+                }
+            } catch (_: Throwable) {}
+        }
+
+        private fun deliverError(method: Method, args: Array<Any?>, msg: String) {
+            val cb = args.firstOrNull { it != null && it.javaClass.name.let { n -> n.contains("Callback") || it.javaClass.interfaces.any { i -> i.name.contains("Callback") } } } ?: return
+            val type = when {
+                method.name.contains("Create") -> "android.credentials.CreateCredentialException.TYPE_NO_CREATE_OPTIONS"
+                method.name.contains("Clear") -> "android.credentials.ClearCredentialStateException.TYPE_UNKNOWN"
+                else -> "android.credentials.GetCredentialException.TYPE_NO_CREDENTIAL"
+            }
+            try { cb.javaClass.getMethod("onError", String::class.java, String::class.java).invoke(cb, type, msg) } catch (_: Throwable) {}
+        }
+    }
 
     // ---------------------------------------------------------------- Bildirimler
     private class NotificationHandler(target: Any) : HookHandler(target) {
