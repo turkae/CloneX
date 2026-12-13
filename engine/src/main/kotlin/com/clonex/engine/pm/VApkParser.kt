@@ -30,7 +30,7 @@ object VApkParser {
     @Suppress("DEPRECATION")
     fun parse(ctx: Context, apk: File): VPackage? {
         val dir = apk.parentFile
-        val splits = dir?.listFiles { f -> f.name.startsWith("split_") && f.name.endsWith(".apk") }
+        val splits = dir?.listFiles { f -> SPLIT_NUM.matches(f.name) }
             ?.sortedBy { it.name.removePrefix("split_").removeSuffix(".apk").toIntOrNull() ?: 0 }.orEmpty()
         // Split'li uygulamada once dizini (cluster) ayristir: splitNames/splitSourceDirs/splitFlags dogru dolar.
         var info = if (splits.isNotEmpty() && dir != null) try { ctx.packageManager.getPackageArchiveInfo(dir.path, archiveFlags()) } catch (_: Throwable) { null } else null
@@ -47,7 +47,25 @@ object VApkParser {
             if (i > 0) names.add(splitName)
             c.forEach { (k, v) -> comps.getValue(k).addAll(v) }
         }
+        linkNamedSplits(dir, names)
         return VPackage(pkg, info, ai, comps, findLauncher(comps), names, libs.toList())
+    }
+
+    private val SPLIT_NUM = Regex("split_\\d+\\.apk")
+
+    /**
+     * Gerçek Android'de split dosyası `split_<ad>.apk` (ör. split_i18n_tr_TR.apk) adıyla durur; Instagram/Meta gibi uygulamalar
+     * "kurulu split dosyası beklenen yerde mi?" diye bu adla bakar. Numaralı dosyalara (split_N.apk) göreli sembolik bağ açılır.
+     */
+    private fun linkNamedSplits(dir: File?, names: List<String?>) {
+        if (dir == null) return
+        names.forEachIndexed { i, n ->
+            if (n.isNullOrEmpty()) return@forEachIndexed
+            try {
+                val link = File(dir, "split_$n.apk")
+                if (!link.exists()) android.system.Os.symlink("split_${i + 1}.apk", link.path)
+            } catch (_: Throwable) {}
+        }
     }
 
     private fun findLauncher(c: Map<ComponentKind, List<ParsedComponent>>): String? {
