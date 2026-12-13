@@ -50,18 +50,11 @@ fun CloneXApp(vm: MainViewModel) {
     BackHandler(enabled = tab != 0) { tab = 0 }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
-    // Sanal süreçlerden gelen çökme/başlatma raporları (engine/diag): ~2 sn'de bir kontrol edilir.
-    var report by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            // Raporlar artik ekranda acilmaz (dosyada saklanir); sessizce temizlenir.
-            withContext(Dispatchers.IO) { com.clonex.engine.diag.CrashReports.dismissAll() }
-            if (false && report == null) report = withContext(Dispatchers.IO) { com.clonex.engine.diag.CrashReports.latest()?.text }
-            delay(2000)
-        }
-    }
-    report?.let { r -> StartReportDialog(r) { report = null; com.clonex.engine.diag.CrashReports.dismissAll() } }
+    // Hata raporları ekranda açılmaz; Ayarlar > Hata Raporları'nda görüntülenir/kopyalanır.
+    var showReports by remember { mutableStateOf(false) }
+    BackHandler(enabled = showReports) { showReports = false }
 
+    if (showReports) { Box(Modifier.fillMaxSize().background(C.Bg).statusBarsPadding()) { ReportsScreen { showReports = false } }; return }
     Box(Modifier.fillMaxSize().background(C.Bg)) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.weight(1f)) {
@@ -69,7 +62,7 @@ fun CloneXApp(vm: MainViewModel) {
                     0 -> HomeScreen(vm) { tab = 1 }
                     1 -> AddScreen(vm) { tab = 0 }
                     2 -> TasksScreen(vm)
-                    else -> SettingsScreen(vm) {}
+                    else -> SettingsScreen(vm, onLockChanged = {}, onOpenReports = { showReports = true })
                 }
             }
             NavigationBar(containerColor = C.Card) {

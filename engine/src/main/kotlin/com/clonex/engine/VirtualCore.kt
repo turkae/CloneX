@@ -69,6 +69,7 @@ object VirtualCore {
             else -> ProcessKind.OTHER
         }
         initialized = true
+        if (kind == ProcessKind.MAIN) CrashReports.installUncaughtHandler()
         if (kind == ProcessKind.STUB) {
             CrashReports.installUncaughtHandler()
             CrashReports.installNativeHandler()

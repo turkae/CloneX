@@ -43,12 +43,17 @@ class ReportStore(private val dir: File) {
         } catch (_: Exception) { null }
     }
 
+    /** Tum raporlar, en yeni basta (zaman damgali). */
+    fun all(): List<Report> = (dir.listFiles { x -> x.name.startsWith("report_") && x.name.endsWith(".txt") } ?: emptyArray())
+        .sortedByDescending { it.lastModified() }
+        .mapNotNull { f -> try { Report(f, f.readText(), f.lastModified()) } catch (_: Exception) { null } }
+
     fun latestTime(): Long = latest()?.time ?: 0L
 
     fun dismissAll() { dir.listFiles { x -> x.name.startsWith("report_") }?.forEach { it.delete() } }
 
     private fun trim() {
         val all = dir.listFiles { x -> x.name.startsWith("report_") && x.name.endsWith(".txt") }?.sortedBy { it.lastModified() } ?: return
-        all.dropLast(10).forEach { it.delete() }
+        all.dropLast(60).forEach { it.delete() }
     }
 }

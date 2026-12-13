@@ -37,7 +37,7 @@ private fun ToggleRow(title: String, sub: String, checked: Boolean, enabled: Boo
 }
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onLockChanged: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onLockChanged: () -> Unit, onOpenReports: () -> Unit = {}) {
     val activity = LocalContext.current as FragmentActivity
     val prefs = vm.prefs
     var lockApp by remember { mutableStateOf(prefs.lockApp) }
@@ -67,6 +67,14 @@ fun SettingsScreen(vm: MainViewModel, onLockChanged: () -> Unit) {
                     }
                     Text("Seçili klonları kilitlemek için kasada klona uzun basıp “Klonu Kilitle”yi seçin.", color = C.Muted,
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                }
+            }
+            SectionCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OneLine("Hata Raporları", color = C.Emerald, size = 13)
+                    Text("Uygulamadaki ve klonlardaki tüm hatalar burada toplanır; ekranda açılmaz. Açıp kopyalayıp gönderebilirsiniz.",
+                        color = C.Muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                    GhostButton("Hata Raporlarını Aç", Modifier.fillMaxWidth()) { onOpenReports() }
                 }
             }
             SectionCard {

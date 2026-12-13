@@ -21,6 +21,29 @@ object CrashReports {
 
     fun latest(): ReportStore.Report? = try { store.combined() } catch (_: Throwable) { null }
     fun latestTime(): Long = try { store.latestTime() } catch (_: Throwable) { 0L }
+    /** Ayarlar > Hata Raporları: tüm kayıtlı raporlar (yeniden eskiye) + uyarılar, kopyalanabilir tek metin. */
+    fun history(): String = try {
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+        val sb = StringBuilder()
+        val reports = store.all()
+        sb.appendLine("CloneX hata günlüğü · ${reports.size} rapor")
+        for ((i, r) in reports.withIndex()) {
+            sb.appendLine("\n########## Rapor ${i + 1}/${reports.size} · ${fmt.format(java.util.Date(r.time))} ##########")
+            sb.appendLine(r.text.take(12_000))
+        }
+        val w = File(VirtualCore.paths.stateDir, "warnings.log").takeIf { it.exists() }?.readText()?.takeLast(12_000).orEmpty()
+        if (w.isNotBlank()) { sb.appendLine("\n########## Uyarılar (ölümcül olmayan) ##########"); sb.appendLine(w) }
+        if (reports.isEmpty() && w.isBlank()) sb.appendLine("\nKayıtlı hata yok.")
+        sb.toString()
+    } catch (t: Throwable) { "Günlük okunamadı: $t" }
+
+    fun historyCount(): Int = try { store.all().size } catch (_: Throwable) { 0 }
+
+    fun clearHistory() {
+        dismissAll()
+        try { File(VirtualCore.paths.stateDir, "warnings.log").delete() } catch (_: Throwable) {}
+    }
+
     fun dismissAll() { try { store.dismissAll() } catch (_: Throwable) {} }
 
     /** Sanal surecin acilis durumu (gizli API, kanca hatalari) — rapora eklenir. */
@@ -33,7 +56,7 @@ object CrashReports {
     fun warn(text: String) {
         try {
             val f = File(VirtualCore.paths.stateDir, "warnings.log")
-            if (f.exists() && f.length() > 20_000) f.writeText(f.readText().takeLast(8_000))
+            if (f.exists() && f.length() > 60_000) f.writeText(f.readText().takeLast(30_000))
             f.appendText("[${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())}] $text\n")
         } catch (_: Throwable) {}
     }
