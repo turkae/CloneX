@@ -48,6 +48,7 @@ object CrashReports {
     }
 
     const val TITLE_START = "Klon Başlatma Tanılama Raporu"
+    const val TITLE_STALL = "Klon Donma Tanılama Raporu"
     const val TITLE_CRASH = "Klon Çökme Tanılama Raporu"
 
     /** Java ve native çökmelerin ortak yazıldığı dosya (filesDir/last_clone_crash.log). */
@@ -250,6 +251,54 @@ object CrashReports {
         val keys = listOf("VClient", "ATHook", "AmsHook", "PmHook", "HookInstaller", "VService", "SvcHooks", "AndroidRuntime", "VSpace", "ActivityThread", "ActivityTaskManager")
         out.filter { l -> keys.any { l.contains(it) } && (l.contains(" E ") || l.contains(" W ") || l.contains(" I ")) && !l.substringAfter(": ", l).trimStart().startsWith("at ") }.takeLast(40).joinToString("\n")
     } catch (_: Throwable) { "" }
+
+    @Volatile private var watchdogStarted = false
+
+    /**
+     * Ana is parcacigi bekcisi (:vN): ana thread 2,5 sn'den uzun yanit vermezse yiginini (ve digerlerinin ust karelerini)
+     * kaydeder; 4 sn'yi gecerse (ANR esigi) "Klon Donma Tanilama Raporu" olarak popup'a dusurur. Surec basina en cok 2 rapor.
+     */
+    fun startMainThreadWatchdog() {
+        if (watchdogStarted) return
+        watchdogStarted = true
+        val main = android.os.Looper.getMainLooper()
+        val h = android.os.Handler(main)
+        val t = Thread({
+            var lastAck = System.currentTimeMillis()
+            var pendingSince = 0L
+            var reports = 0
+            var reportedThisStall = false
+            val ack = Runnable { lastAck = System.currentTimeMillis(); pendingSince = 0L; reportedThisStall = false }
+            while (reports < 2) {
+                try { Thread.sleep(500) } catch (_: InterruptedException) { return@Thread }
+                val now = System.currentTimeMillis()
+                if (pendingSince == 0L) { pendingSince = now; h.post(ack) }
+                val stalled = now - pendingSince
+                if (pendingSince != 0L && stalled >= 4000 && !reportedThisStall) {
+                    reportedThisStall = true; reports++
+                    try { recordStall(stalled, main.thread) } catch (_: Throwable) {}
+                }
+            }
+        }, "clonex-main-watchdog")
+        t.isDaemon = true
+        t.start()
+    }
+
+    private fun recordStall(ms: Long, main: Thread) {
+        val sb = StringBuilder()
+        sb.appendLine("Klon: ${VClient.pkg} #${VClient.slot}")
+        sb.appendLine("Ana iş parçacığı yaklaşık $ms ms yanıt vermedi (ANR eşiği 5000 ms).")
+        sb.appendLine("\n--- ANA İŞ PARÇACIĞI (${main.state}) ---")
+        main.stackTrace.take(40).forEach { sb.appendLine("   at $it") }
+        sb.appendLine("\n--- Diğer iş parçacıkları (BLOCKED/WAITING öncelikli, ilk 8 kare) ---")
+        val all = Thread.getAllStackTraces().filter { it.key !== main && it.value.isNotEmpty() }
+            .sortedBy { if (it.key.state == Thread.State.BLOCKED) 0 else if (it.key.state == Thread.State.RUNNABLE) 1 else 2 }
+        for ((th, st) in all.take(14)) {
+            sb.appendLine("[${th.name}] ${th.state}")
+            st.take(8).forEach { sb.appendLine("   at $it") }
+        }
+        store.write(build("Ana iş parçacığı $ms ms donuk", null, sb.toString().take(9000), title = TITLE_STALL))
+    }
 
     private class ReportingHandler(val prev: Thread.UncaughtExceptionHandler?) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(th: Thread, e: Throwable) {

@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unordered_set>
 
 #include "log.h"
 
@@ -169,8 +170,16 @@ struct Module {
 struct Ctx {
     const std::vector<HookEntry>* entries;
     std::vector<Region> maps;
+    bool maps_loaded = false;
     int patched = 0;
+    int new_modules = 0;
 };
+
+// Daha once yamalanan modullerin yukleme adresleri. Her dlopen'da TUM modulleri ve /proc/self/maps'i bastan
+// taramak (yuzlerce kutuphane x linker kilidi altinda) ana is parcacigini saniyelerce dondurur: yalnizca YENI moduller islenir.
+// Cagrilar io_hooks'taki g_rehook_mutex ile seri hale getirilir.
+std::unordered_set<uintptr_t> g_done;
+unsigned long long g_last_subs = 0;
 
 void HandleReloc(const Module& m, Ctx* ctx, uintptr_t r_offset, uintptr_t r_info) {
     const uint32_t type = static_cast<uint32_t>(ELF_R_TYPE(r_info));
@@ -260,9 +269,15 @@ bool SkipModule(const char* name) {
     return false;
 }
 
-int Callback(struct dl_phdr_info* info, size_t, void* data) {
+int Callback(struct dl_phdr_info* info, size_t size, void* data) {
     Ctx* ctx = static_cast<Ctx*>(data);
-    if (SkipModule(info->dlpi_name)) return 0;
+    // dlpi_subs: kaldirilan modul sayisi. Degistiyse adresler yeniden kullanilmis olabilir: bilinenleri unut.
+    if (size >= offsetof(struct dl_phdr_info, dlpi_subs) + sizeof(info->dlpi_subs) && info->dlpi_subs != g_last_subs) {
+        g_last_subs = info->dlpi_subs;
+        g_done.clear();
+    }
+    if (g_done.count(static_cast<uintptr_t>(info->dlpi_addr))) return 0;
+    if (SkipModule(info->dlpi_name)) { g_done.insert(static_cast<uintptr_t>(info->dlpi_addr)); return 0; }
     const ElfW(Dyn)* dyn = nullptr;
     for (int i = 0; i < info->dlpi_phnum; ++i) {
         if (info->dlpi_phdr[i].p_type == PT_DYNAMIC) {
@@ -271,6 +286,9 @@ int Callback(struct dl_phdr_info* info, size_t, void* data) {
         }
     }
     if (!dyn) return 0;
+    g_done.insert(static_cast<uintptr_t>(info->dlpi_addr));
+    ++ctx->new_modules;
+    if (!ctx->maps_loaded) { ctx->maps = ReadMaps(); ctx->maps_loaded = true; }   // maps yalnizca yeni modul varsa okunur
     Module m;
     m.bias = info->dlpi_addr;
     for (const ElfW(Dyn)* d = dyn; d->d_tag != DT_NULL; ++d) {
@@ -309,7 +327,6 @@ int Callback(struct dl_phdr_info* info, size_t, void* data) {
 int HookAllModules(const std::vector<HookEntry>& entries) {
     Ctx ctx;
     ctx.entries = &entries;
-    ctx.maps = ReadMaps();
     dl_iterate_phdr(Callback, &ctx);
     return ctx.patched;
 }

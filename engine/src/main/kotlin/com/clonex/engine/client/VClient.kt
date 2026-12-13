@@ -148,6 +148,7 @@ object VClient {
             VirtualCore.processes.registerPid(VirtualCore.stubIndex, pkg, slot, Process.myPid())
             if (ai.className.isNullOrEmpty()) compatNotes += "\nUYARI: ApplicationInfo.className boş (özel Application sınıfı bulunamadı)"
             CrashReports.keepUncaughtHandlerOnTop()   // Meta kendi isleyicisini kurunca bile Java cokmesi rapora dussun
+            CrashReports.startMainThreadWatchdog()
             val app = Refl.call(info, info.javaClass, "makeApplication", false, null) as Application
             application = app
             CrashReports.appendStatus(listOf(
