@@ -19,7 +19,7 @@ object CrashReports {
     private val store by lazy { ReportStore(File(VirtualCore.paths.stateDir, "reports")) }
     private fun statusFile(index: Int) = File(VirtualCore.paths.stateDir, "status_$index.txt")
 
-    fun latest(): ReportStore.Report? = try { store.latest() } catch (_: Throwable) { null }
+    fun latest(): ReportStore.Report? = try { store.combined() } catch (_: Throwable) { null }
     fun latestTime(): Long = try { store.latestTime() } catch (_: Throwable) { 0L }
     fun dismissAll() { try { store.dismissAll() } catch (_: Throwable) {} }
 

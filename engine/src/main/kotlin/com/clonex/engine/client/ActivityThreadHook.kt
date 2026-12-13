@@ -56,9 +56,33 @@ object ActivityThreadHook {
         return out
     }
 
+    /**
+     * handleStartActivity ilk satirda `if (!r.stopped) throw ISE("Can't start activity that is not stopped.")` der.
+     * Kayit ON_CREATE/ON_STOP durumundayken stopped=false kalmissa (ornegin sahte stub gecisi sonrasi) AOSP bu
+     * hatayi atar; baslatma oncesi bayragi yasam dongusu durumuyla tutarli hale getir. Yalniz etkinlik nesnesi varsa.
+     */
+    private fun syncStopped(tx: Any, items: List<Any>) {
+        try {
+            val needs = items.any { it.javaClass.name.contains("StartActivityItem") || it.javaClass.name.contains("ResumeActivityItem") } ||
+                (try { Refl.call(tx, "getLifecycleStateRequest")?.javaClass?.name?.let { it.contains("Start") || it.contains("Resume") } } catch (_: Throwable) { null } == true)
+            if (!needs) return
+            val token = try { Refl.call(tx, "getActivityToken") } catch (_: Throwable) { null } ?: return
+            val at = ActivityThreadRef.current()
+            val map = Refl.get(at, ActivityThreadRef.clazz, "mActivities") as? Map<*, *> ?: return
+            val r = map[token] ?: return
+            if (Refl.get(r, "activity") == null) return
+            val stopped = Refl.get(r, "stopped") as? Boolean ?: return
+            val state = try { Refl.call(r, "getLifecycleState") as? Int } catch (_: Throwable) { null } ?: return
+            if (!stopped && (state == 1 || state == 5)) {
+                if (Refl.set(r, "stopped", true)) CrashReports.warn("ActivityClientRecord.stopped yaşam döngüsü durumuna ($state) göre düzeltildi")
+            }
+        } catch (_: Throwable) {}
+    }
+
     private fun patchTransaction(msg: Message) {
         val tx = msg.obj ?: return
         val items = transactionItems(tx)
+        syncStopped(tx, items)
         for (item in items) {
             if (item.javaClass.name.contains("LaunchActivityItem")) {
                 if (!patchHolder(item, 0) && !reportedLayout) {

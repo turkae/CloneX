@@ -65,12 +65,14 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)
         base.callActivityOnCreate(activity, icicle)
+        anyActivityCreated = true
     }
 
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?, persistentState: PersistableBundle?) {
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)
         base.callActivityOnCreate(activity, icicle, persistentState)
+        anyActivityCreated = true
     }
 
     /**
@@ -80,11 +82,30 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
     override fun onException(obj: Any?, e: Throwable?): Boolean {
         ContextWindow.end()
         if (e == null) return base.onException(obj, e)
+        val launchFailure = e.stackTrace.any { it.methodName == "performLaunchActivity" } &&
+            e.stackTrace.none { it.methodName == "installProvider" || it.methodName == "installContentProviders" }
+        if (launchFailure) {
+            // Etkinlik OLUSTURMA hatasi yutulursa sistem yasam dongusunu surdurur ve handleStartActivity
+            // "Can't start activity that is not stopped" ISE'si firlatir (asil hata gizlenir). Bu yuzden once
+            // tam raporla; ilk etkinlik hic acilamadiysa sureci sessizce sonlandir, aksi halde hatayi ilet.
+            reportActivityFailure(obj, e)
+            if (!anyActivityCreated) {
+                try { android.os.Process.killProcess(android.os.Process.myPid()) } catch (_: Throwable) {}
+            }
+            return false
+        }
         // Provider kurulumu hatasi ölümcül degil: tek bir provider yuzunden pencere/cokme olmasin; uyari olarak kaydet.
         if (e.stackTrace.any { it.methodName == "installProvider" || it.methodName == "installContentProviders" }) {
             com.clonex.engine.diag.CrashReports.warn("Provider kurulamadı: ${e.javaClass.simpleName}: ${e.message?.take(200)}")
             return true
         }
+        reportActivityFailure(obj, e)
+        return true
+    }
+
+    @Volatile private var anyActivityCreated = false
+
+    private fun reportActivityFailure(obj: Any?, e: Throwable) {
         try {
             val cl = VClient.classLoader
             val act = obj as? Activity
@@ -103,7 +124,6 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
             info.appendLine("Ek bilgi: ${VClient.compatNotes.ifEmpty { "yok" }}")
             com.clonex.engine.diag.CrashReports.recordCrashReport("Etkinlik başlatılamadı / yaşam döngüsü hatası", e, info.toString())
         } catch (_: Throwable) {}
-        return true
     }
 
     override fun callActivityOnNewIntent(activity: Activity, intent: Intent?) {

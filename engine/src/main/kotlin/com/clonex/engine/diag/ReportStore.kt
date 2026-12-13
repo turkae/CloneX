@@ -22,6 +22,27 @@ class ReportStore(private val dir: File) {
         return try { Report(f, f.readText(), f.lastModified()) } catch (_: Exception) { null }
     }
 
+    /**
+     * Ayni "patlama"daki (son rapordan [windowMs] oncesine kadar) raporlari kronolojik birlestirir: ilk rapor KOK
+     * neden olur; sonraki raporlar (or. yutulan hatanin ardindan gelen yasam dongusu hatasi) altina eklenir.
+     */
+    fun combined(windowMs: Long = 120_000L): Report? {
+        val all = dir.listFiles { x -> x.name.startsWith("report_") && x.name.endsWith(".txt") }?.sortedBy { it.lastModified() } ?: return null
+        if (all.isEmpty()) return null
+        val newest = all.last().lastModified()
+        val burst = all.filter { newest - it.lastModified() <= windowMs }
+        return try {
+            if (burst.size == 1) return Report(burst[0], burst[0].readText(), newest)
+            val sb = StringBuilder(burst.first().readText())
+            for ((i, f) in burst.drop(1).withIndex()) {
+                var t = f.readText()
+                t.indexOf("Son günlük satırları:").let { if (it > 0) t = t.substring(0, it) }
+                sb.append("\n\n===== Sonraki rapor ${i + 2}/${burst.size} =====\n").append(t.take(3500))
+            }
+            Report(all.last(), sb.toString().take(14_000), newest)
+        } catch (_: Exception) { null }
+    }
+
     fun latestTime(): Long = latest()?.time ?: 0L
 
     fun dismissAll() { dir.listFiles { x -> x.name.startsWith("report_") }?.forEach { it.delete() } }
