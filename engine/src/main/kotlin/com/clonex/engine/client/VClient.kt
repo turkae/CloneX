@@ -342,13 +342,19 @@ object VClient {
         val cl = classLoader ?: return
         val app = application ?: return
         try {
-            val r = cl.loadClass(className).getDeclaredConstructor().newInstance() as BroadcastReceiver
+            // Sistem gibi AppComponentFactory ile olustur: Meta'nin fabrikasi ikincil dex'teki siniflari da yukleyebilir.
+            val factory = try { loadedApk?.let { Refl.call(it, "getAppComponentFactory") } as? android.app.AppComponentFactory } catch (_: Throwable) { null }
+            val r = (try { factory?.instantiateReceiver(cl, className, intent) } catch (_: ClassNotFoundException) { null })
+                ?: cl.loadClass(className).getDeclaredConstructor().newInstance() as BroadcastReceiver
             val pending = try { Refl.call(stub, BroadcastReceiver::class.java, "getPendingResult") } catch (_: Throwable) { null }
             if (pending != null) Refl.call(r, BroadcastReceiver::class.java, "setPendingResult", pending)
             intent.setExtrasClassLoader(cl)
             r.onReceive(app, intent)
             // Klon goAsync() cagirdiysa sonucu stub'dan ayir; sistem erken bitirmesin.
             if (pending != null && Refl.call(r, BroadcastReceiver::class.java, "getPendingResult") == null) stub.goAsync()
+        } catch (e: ClassNotFoundException) {
+            // Bu kurulumda sinifi olmayan (devre disi / sonradan indirilen dex) receiver: olagan, kullaniciya raporlanmaz.
+            CrashReports.warn("Receiver sınıfı bulunamadı, atlandı: $className")
         } catch (t: Throwable) {
             Log.e(TAG, "receiver $className", t)
         }

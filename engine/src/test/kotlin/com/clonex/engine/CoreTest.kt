@@ -132,4 +132,19 @@ class CoreTest {
             assertTrue(mf.contains(StubNames.jobService(i)))
         }
     }
+
+    @Test
+    fun processTableSurvivesConcurrentThreadsInOneProcess() {
+        // Regresyon: FileChannel.lock() ayni JVM'de baska iplik kilidi tutarken OverlappingFileLockException firlatirdi.
+        val t = table()
+        val errors = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        val threads = (0 until 8).map { n ->
+            Thread {
+                try { repeat(60) { k -> t.acquire("pkg$n", k % 3) { true }; t.snapshot(); t.lookup("pkg$n", 0) } }
+                catch (e: Throwable) { errors.add(e) }
+            }
+        }
+        threads.forEach { it.start() }; threads.forEach { it.join() }
+        assertTrue("hatalar: $errors", errors.isEmpty())
+    }
 }

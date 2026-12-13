@@ -57,14 +57,19 @@ class ProcessTable(
 
     fun clear() { locked { e -> for (i in e.indices) e[i] = null } }
 
-    private fun <T> locked(block: (Array<Entry?>) -> T): T {
+    /**
+     * Iki katmanli kilit: (1) surec ICI iplikler synchronized ile siralanir; (2) surecler ARASI FileChannel kilidi.
+     * FileChannel.lock() ayni JVM'de baska bir iplik zaten kilidi tutarken OverlappingFileLockException firlatir
+     * (JVM kilitleri surec bazlidir, iplik bazli degil): ikinci katman olmadan ayni surecteki iki cagri cokerdi.
+     */
+    private fun <T> locked(block: (Array<Entry?>) -> T): T = synchronized(PROCESS_LOCK) {
         lockFile.parentFile?.mkdirs()
         RandomAccessFile(lockFile, "rw").use { raf ->
             raf.channel.lock().use {
                 val entries = read()
                 val result = block(entries)
                 write(entries)
-                return result
+                result
             }
         }
     }
@@ -92,6 +97,7 @@ class ProcessTable(
     }
 
     companion object {
+        private val PROCESS_LOCK = Any()
         const val POOL_SIZE = 8
         const val PENDING_GRACE_MS = 15_000L
     }
