@@ -291,8 +291,8 @@ object CrashReports {
         sb.appendLine("\n--- ANA İŞ PARÇACIĞI (${main.state}) ---")
         main.stackTrace.take(40).forEach { sb.appendLine("   at $it") }
         sb.appendLine("\n--- Diğer iş parçacıkları (BLOCKED/WAITING öncelikli, ilk 8 kare) ---")
-        val all = Thread.getAllStackTraces().filter { it.key !== main && it.value.isNotEmpty() }
-            .sortedBy { if (it.key.state == Thread.State.BLOCKED) 0 else if (it.key.state == Thread.State.RUNNABLE) 1 else 2 }
+        val all = Thread.getAllStackTraces().entries.filter { it.key !== main && it.value.isNotEmpty() }.map { it.key to it.value }
+            .sortedBy { if (it.first.state == Thread.State.BLOCKED) 0 else if (it.first.state == Thread.State.RUNNABLE) 1 else 2 }
         for ((th, st) in all.take(14)) {
             sb.appendLine("[${th.name}] ${th.state}")
             st.take(8).forEach { sb.appendLine("   at $it") }
