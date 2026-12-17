@@ -27,6 +27,9 @@ class VirtualPaths(val hostDataDir: File) {
     val instancesFile: File get() = File(stateDir, "instances.tsv")
     val processTableFile: File get() = File(stateDir, "proc.tbl")
     val processLockFile: File get() = File(stateDir, "proc.lock")
+    /** "Kullanıcı açtı" işareti: yoksa klon arka plandan (alarm/push/job/yayın) kendiliğinden başlatılamaz. */
+    val armedDir: File get() = File(stateDir, "armed")
+    fun armedFile(pkg: String, slot: Int) = File(armedDir, "${slot}_$pkg")
     fun settingsFile(slot: Int, pkg: String) = File(guestBase(slot, pkg), "clone_settings.properties")
 
     /** Bir klonun tum standart alt dizinlerini olusturur (sistemin normalde yaptigi isi yapar). */

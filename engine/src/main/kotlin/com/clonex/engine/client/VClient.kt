@@ -58,15 +58,51 @@ object VClient {
     val classLoader: ClassLoader? get() = (loadedApk?.let { Refl.call(it, "getClassLoader") }) as? ClassLoader
 
     /** Bu surec verilen klona bagli mi (ya da bagli degilse baglanir)? Baska bir klona bagliysa false. */
-    fun ensureBound(pkg: String, slot: Int): Boolean {
+    fun ensureBound(pkg: String, slot: Int, byUser: Boolean = false): Boolean {
         if (this.pkg == pkg && this.slot == slot && application != null) return true
         if (this.pkg != null) {
             CrashReports.record("Sanal süreç başka bir klona ayrılmış", null, "İstenen: $pkg #$slot, süreçte bağlı: ${this.pkg} #${this.slot}")
             return false
         }
+        // Yalnızca kullanıcı eylemi (etkinlik açma) klonu başlatır; alarm/push/job/yayın/provider tetikleyicileri başlatamaz.
+        if (byUser) VirtualCore.arm(pkg, slot)
+        else if (!VirtualCore.isArmed(pkg, slot)) { refuseBackgroundStart(pkg, slot); return false }
         return onMain { bindOnMain(pkg, slot) } ?: run {
             CrashReports.record("Bağlama zaman aşımı (ana iş parçacığı yanıt vermedi)", null, "Klon: $pkg #$slot"); false
         }
+    }
+
+    @Volatile private var refusedWarned = false
+    /** Arka plandan tetiklenen (kullanıcının açmadığı) klon süreci: bağlanmadan kapatılır, tablo girdisi bırakılır. */
+    private fun refuseBackgroundStart(pkg: String, slot: Int) {
+        if (!refusedWarned) { refusedWarned = true; CrashReports.warn("Arka plan başlatma engellendi: $pkg #$slot (klon yalnızca sen açınca çalışır)") }
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isActive) return@postDelayed
+            try {
+                VirtualCore.processes.owner(VirtualCore.stubIndex)?.let {
+                    if (it.pkg == pkg && it.slot == slot && it.pid == 0) VirtualCore.processes.release(it.index)
+                }
+            } catch (_: Throwable) {}
+            Process.killProcess(Process.myPid())
+        }, 1500)
+    }
+
+    /**
+     * Klonun tüm etkinlikleri kapandıysa (geri tuşu / Son Uygulamalar'dan kaldırma) 20 sn sonra süreç kapatılır ve klon
+     * "açık" işaretinden çıkarılır: arka planda çalışmaz, kendiliğinden yeniden başlamaz.
+     */
+    fun onActivityDestroyed() {
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                val p = pkg ?: return@postDelayed
+                val at = ActivityThreadRef.current()
+                val map = Refl.get(at, ActivityThreadRef.clazz, "mActivities") as? Map<*, *> ?: return@postDelayed
+                if (map.isNotEmpty() || binding) return@postDelayed
+                VirtualCore.disarm(p, slot)
+                VirtualCore.processes.releaseByPid(Process.myPid())
+                Process.killProcess(Process.myPid())
+            } catch (_: Throwable) {}
+        }, 20_000)
     }
 
     /** ProcessTable'da bu surece ayrilmis klona bagla (StubProvider / StubJobService gibi giris noktalari icin). */

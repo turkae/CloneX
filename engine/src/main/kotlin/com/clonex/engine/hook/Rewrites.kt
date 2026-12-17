@@ -16,6 +16,7 @@ object Rewrites {
         val slot = VClient.slot
         val info = VirtualCore.vpm.resolveActivity(intent, slot) ?: return null
         val real = Intent(intent).setComponent(ComponentName(info.packageName, info.name))
+        VirtualCore.arm(info.packageName, slot)   // klon içinden başka klona etkinlik geçişi kullanıcı eylemidir
         val idx = VirtualCore.ensureProcess(info.packageName, slot)
         return IntentRewriter.toStubActivity(host, real, info, slot, idx, ThemeProbe.isTranslucent(VirtualCore.context, info))
     }

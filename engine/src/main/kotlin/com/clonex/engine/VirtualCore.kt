@@ -163,14 +163,24 @@ object VirtualCore {
         return isPidAlive(e.pid)
     }
 
+    /** Kullanıcı bu klonu açtı: arka plan tetikleyicileri (alarm/push/job/yayın) artık süreci başlatabilir. */
+    fun arm(pkg: String, slot: Int) {
+        try { val f = paths.armedFile(pkg, slot); f.parentFile?.mkdirs(); f.createNewFile() } catch (_: Throwable) {}
+    }
+    fun disarm(pkg: String, slot: Int) { try { paths.armedFile(pkg, slot).delete() } catch (_: Throwable) {} }
+    fun disarmAll() { try { paths.armedDir.listFiles()?.forEach { it.delete() } } catch (_: Throwable) {} }
+    fun isArmed(pkg: String, slot: Int): Boolean = paths.armedFile(pkg, slot).exists()
+
     /** Klonu zorla durdurur; ana uygulama ve diger klonlar etkilenmez. */
     fun killClone(pkg: String, slot: Int) {
+        disarm(pkg, slot)
         val e = processes.lookup(pkg, slot) ?: return
         if (e.pid > 0) Process.killProcess(e.pid)
         processes.release(e.index)
     }
 
     fun killAll() {
+        disarmAll()
         processes.snapshot().filterNotNull().forEach { if (it.pid > 0) Process.killProcess(it.pid) }
         processes.clear()
     }
@@ -194,6 +204,7 @@ object VirtualCore {
         val launch = vpm.launchIntent(pkg) ?: return "Baslatilabilir etkinlik bulunamadi"
         val info = vpm.activityInfo(launch.component!!, slot) ?: return "Etkinlik bilgisi okunamadi"
         paths.prepareGuestDirs(slot, pkg)
+        arm(pkg, slot)
         val idx = ensureProcess(pkg, slot)
         val stub = IntentRewriter.toStubActivity(hostPackage, launch, info, slot, idx, ThemeProbe.isTranslucent(context, info))
         stub.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

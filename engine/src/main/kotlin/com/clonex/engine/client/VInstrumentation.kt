@@ -78,6 +78,10 @@ class VInstrumentation(private val base: Instrumentation) : Instrumentation() {
         } catch (_: Throwable) {}
     }
 
+    override fun callActivityOnDestroy(activity: Activity) {
+        try { base.callActivityOnDestroy(activity) } finally { VClient.onActivityDestroyed() }
+    }
+
     override fun callActivityOnCreate(activity: Activity, icicle: Bundle?) {
         adoptLoadedApk(activity)
         ContextFixer.fix(activity)

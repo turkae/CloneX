@@ -132,7 +132,7 @@ object ActivityThreadHook {
         }
         val stub = intentField.get(holder) as? Intent ?: return true
         val shadow = IntentRewriter.unwrap(stub) ?: return true      // stub degil: dokunma
-        if (!VClient.ensureBound(shadow.pkg, shadow.slot)) return true  // hata VClient tarafindan raporlandi
+        if (!VClient.ensureBound(shadow.pkg, shadow.slot, byUser = true)) return true  // hata VClient tarafindan raporlandi
         val real = shadow.target
         val comp = real.component ?: return true
         val info = VirtualCore.vpm.activityInfo(comp, shadow.slot)

@@ -35,7 +35,9 @@ class VPackageManager(
 
     private val appInfos = ConcurrentHashMap<String, ApplicationInfo>()
 
-    fun invalidate(pkg: String) { parsed.remove(pkg); metas.remove(pkg); appInfos.keys.removeAll { it.startsWith("$pkg#") } }
+    private val pkgInfos = ConcurrentHashMap<String, PackageInfo>()
+
+    fun invalidate(pkg: String) { parsed.remove(pkg); metas.remove(pkg); appInfos.keys.removeAll { it.startsWith("$pkg#") }; pkgInfos.keys.removeAll { it.startsWith("$pkg#") } }
 
     fun getPackage(pkg: String): VPackage? {
         parsed[pkg]?.let { return it }
@@ -111,12 +113,18 @@ class VPackageManager(
     @Suppress("DEPRECATION")
     fun packageInfo(pkg: String, slot: Int, flags: Int): PackageInfo? {
         if (!isInstalled(pkg, slot)) return null
+        // Instagram gibi uygulamalar ana iş parçacığında GET_ACTIVITIES|GET_SERVICES... ile defalarca çağırır; her çağrıda
+        // yüzlerce bileşenli PackageInfo'yu Parcel ile kopyalamak ana iş parçacığını onlarca sn dondurdu. Sonuç önbelleğe alınır
+        // (sistemin kendi PackageInfo önbelleği de örnekleri paylaşır).
+        val key = "$pkg#$slot#$flags"
+        pkgInfos[key]?.let { return it }
         val vp = getPackage(pkg) ?: return null
         val ai = applicationInfo(pkg, slot) ?: return null
         val out = fixComponents(vp.archiveInfo, ai, vp, flags)
         val m = meta(pkg)
         if (m != null) { out.firstInstallTime = m.installedAt; out.lastUpdateTime = m.installedAt }
         out.packageName = pkg
+        pkgInfos[key] = out
         return out
     }
 
